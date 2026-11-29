@@ -275,7 +275,7 @@ function regimehistory(coin::AbstractString, dr::NamedTuple, warmup::Int)::Union
 end
 
 """Persist one coin's eligible timestamps, displaying its position in the full coin loop."""
-function persistregimetimes!(history::DataFrame, coin::AbstractString, clcfg::NamedTuple,
+function persistregimetimes!(history::DataFrame, coin::AbstractString, clcfg::TradingStrategy.AbstractClassifierConfig,
         regime::TradingStrategy.RegimeConfig, folder::AbstractString;
         coinix::Int, ncoins::Int)::Nothing
     TradingStrategy.ensurefeaturetargetstores!(clcfg,[coin];
@@ -303,7 +303,7 @@ end
 
 """Process one coin at its full-loop position and return its current observations for disk storage."""
 function preparecoin!(coin::AbstractString, dr::NamedTuple, warmup::Int,
-        clcfg::NamedTuple, regime::TradingStrategy.RegimeConfig,
+        clcfg::TradingStrategy.AbstractClassifierConfig, regime::TradingStrategy.RegimeConfig,
         times::AbstractVector{DateTime}, folder::AbstractString;
         coinix::Int, ncoins::Int)::Union{Nothing,DataFrame}
     history = regimehistory(coin,dr,warmup)

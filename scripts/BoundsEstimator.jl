@@ -26,7 +26,7 @@ predictionsfilename() = joinpath("predictions", "maxpredictions")
 
 # Compatibility wrappers for legacy configuration helper access via BoundsEstimator.
 boundsf6config01(window) = TradingStrategy.boundsf6config01(window)
-tradingstrategy02() = TradingStrategy.tradingstrategy02()
+tradingstrategy02() = TradingStrategy.strategytemplate(TradingStrategy.StrategyPreset{:S02}())
 
 function has_current_target_format(df::AbstractDataFrame)
     reqcols = (:centertarget, :widthtarget)

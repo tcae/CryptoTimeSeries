@@ -10,6 +10,52 @@ using Dates, Ohlcv, TestOhlcv, Xch
         @test isnothing(TradingStrategy.strategytemplate(cfg.strategy).classifier)
         @test TradingStrategy.tsconfig(name).configname == name
     end
+    @test Set(keys(TradingStrategy.STRATEGY_CONFIGS)) == Set("S" * lpad(string(id), 2, '0') for id in 1:11)
+    @test all(id -> TradingStrategy.strategytemplate(id) isa TradingStrategy.StrategyConfig,
+        keys(TradingStrategy.STRATEGY_CONFIGS))
+    @test length(TradingStrategy.CLASSIFIER_CONFIGS) == 51
+    @test TradingStrategy.strategyid(TradingStrategy.StrategyPreset{:S11}()) == "S11"
+    @test TradingStrategy.strategytemplate("S11").algorithmconfig.triggerregrwindow == 24*60
+    @test_throws AssertionError TradingStrategy.registerstrategy!(
+        () -> TradingStrategy.StrategyConfig(), TradingStrategy.StrategyPreset{:S11}())
+    @test_throws AssertionError TradingStrategy.registerclassifierconfig!(
+        TradingStrategy.clconfig("F01", "T01", "M002"))
+
+    @testset "navigable preset factories" begin
+        clcfg = TradingStrategy.clconfig(
+            TradingStrategy.trendf6config19, TradingStrategy.target_T24, Classify.model011)
+        @test clcfg == TradingStrategy.CL_F19_T24_M011_B1
+        @test TradingStrategy.classifierbasename(clcfg) == "F19-T24-P02-M011-B1"
+        @test TradingStrategy.clconfig(
+            TradingStrategy.trendf6config19, TradingStrategy.target_T24, Classify.model011;
+            classbalancing=false, partition="P02", variant="x") ==
+            TradingStrategy.clconfig("F19", "T24", "M011"; classbalancing=false, partition="P02", variant="x")
+        @test TradingStrategy.tsentry("065", clcfg, TradingStrategy.strategy_S09) ==
+            TradingStrategy.tsconfig("065")
+        @test TradingStrategy.strategyid(TradingStrategy.strategy_S09) == "S09"
+        @test TradingStrategy.featurefactory("F19") === TradingStrategy.trendf6config19
+        @test TradingStrategy.featureconfig("F19") !== TradingStrategy.featureconfig("F19")
+        @test Targets.configdescription(TradingStrategy.target_T24()) ==
+            Targets.configdescription(TradingStrategy.targetconfig("T24"))
+        @test TradingStrategy.strategy_S09().algorithmconfig == TradingStrategy.strategytemplate("S09").algorithmconfig
+
+        @test_throws AssertionError TradingStrategy.registerfeature!("f19", () -> Features.Features006())
+        @test_throws AssertionError TradingStrategy.registerfeature!("F99", TradingStrategy.trendf6config19)
+        @test_throws AssertionError TradingStrategy.registertarget!("t24", TradingStrategy.target_T25)
+        @test_throws AssertionError TradingStrategy.registertarget!("T99", TradingStrategy.target_T24)
+        @test_throws AssertionError TradingStrategy.registerstrategy!(
+            TradingStrategy.strategy_S09, TradingStrategy.StrategyPreset{:S99}())
+        @test_throws AssertionError TradingStrategy.clconfig(
+            () -> Features.Features006(), TradingStrategy.target_T24, Classify.model011)
+        @test_throws AssertionError TradingStrategy.clconfig(
+            TradingStrategy.trendf6config19, () -> TradingStrategy.target_T24(), Classify.model011)
+        @test_throws AssertionError TradingStrategy.clconfig(
+            TradingStrategy.trendf6config19, TradingStrategy.target_T24, (args...) -> nothing)
+        @test_throws AssertionError TradingStrategy.tsentry("999", clcfg, () -> TradingStrategy.strategy_S09())
+        @test_throws AssertionError TradingStrategy._registeredfactoryid(
+            Dict{String, Function}("F01" => TradingStrategy.trendf6config19, "F02" => TradingStrategy.trendf6config19),
+            TradingStrategy.trendf6config19; label="features")
+    end
 
     @testset "normalized features preserve raw strategy regression gates" begin
         EnvConfig.init(EnvConfig.test)
@@ -92,6 +138,7 @@ using Dates, Ohlcv, TestOhlcv, Xch
         @test cols.label[1] == Targets.shorthold
     end
     for (basename, clcfg) in TradingStrategy.CLASSIFIER_CONFIGS
+        @test clcfg isa TradingStrategy.AbstractClassifierConfig
         @test TradingStrategy.classifierbasename(clcfg) == basename
         @test TradingStrategy.featureconfig(clcfg.features) isa Features.Features006
         @test TradingStrategy.modelconfig(clcfg.model) isa Function
@@ -120,6 +167,7 @@ using Dates, Ohlcv, TestOhlcv, Xch
     @test TradingStrategy.defaultcoinset() == "CS00"
     @test TradingStrategy.defaultdaterange() == "D00"
     @test TradingStrategy.tsconfig("059").classifier == "F19-T24-P02-M008-B1"
+    @test TradingStrategy.tsconfig("073").strategy == "S11"
     @test TradingStrategy.modelconfig("M009") === Classify.model009
     @test TradingStrategy.modelconfig("M010") === Classify.model010
     @test TradingStrategy.modelconfig("M011") === Classify.model011

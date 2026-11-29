@@ -36,7 +36,7 @@ Run configuration of one TrendDetector invocation.
 """
 Base.@kwdef struct RunConfig
     tscfg::NamedTuple
-    clcfg::NamedTuple
+    clcfg::TradingStrategy.AbstractClassifierConfig
     coinset::String
     daterange::String
     coins::Vector{String}

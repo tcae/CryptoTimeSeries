@@ -6,7 +6,7 @@
 # target config reuses the feature stores.
 
 "Return the per-coin feature, target and sets stores of a classifier config for `coin` or `nothing` entries if not stored."
-function coinstores(clcfg::NamedTuple, coin::AbstractString; daterange::AbstractString, quotecoin::AbstractString=EnvConfig.pairquote)
+function coinstores(clcfg::AbstractClassifierConfig, coin::AbstractString; daterange::AbstractString, quotecoin::AbstractString=EnvConfig.pairquote)
     checktargetpartition(targetconfig(clcfg.targets), partitionconfig(clcfg.partition).gapsize)
     return (
         Features.readfeatures(coin, quotecoin, clcfg.features; confighash=featureshash(clcfg.features)),
@@ -16,7 +16,7 @@ function coinstores(clcfg::NamedTuple, coin::AbstractString; daterange::Abstract
 end
 
 """Update shared feature, target and optionally partition stores for a coin list."""
-function _ensurecoinstores!(clcfg::NamedTuple, coins::AbstractVector{<:AbstractString};
+function _ensurecoinstores!(clcfg::AbstractClassifierConfig, coins::AbstractVector{<:AbstractString};
         daterange::Union{Nothing, AbstractString}, progressoffset::Int=0,
         progresstotal::Int=length(coins))::Vector{String}
     @assert 0 <= progressoffset && progressoffset+length(coins) <= progresstotal "invalid store progress: offset=$progressoffset coins=$(length(coins)) total=$progresstotal"
@@ -49,7 +49,7 @@ Bring the shared per-coin feature and target stores of `clcfg` up to date using 
 complete OHLCV history. Does not create partition/set stores.
 Use `progressoffset` and `progresstotal` to display progress within a larger streaming coin loop.
 """
-function ensurefeaturetargetstores!(clcfg::NamedTuple, coins::AbstractVector{<:AbstractString};
+function ensurefeaturetargetstores!(clcfg::AbstractClassifierConfig, coins::AbstractVector{<:AbstractString};
         progressoffset::Int=0, progresstotal::Int=length(coins))::Vector{String}
     return _ensurecoinstores!(clcfg, coins; daterange=nothing,progressoffset,progresstotal)
 end
@@ -60,7 +60,7 @@ end
 Bring the per-coin feature, target and sets stores of `clcfg` up to date for all `coins` and
 return the coins that have OHLCV data and therefore stores.
 """
-function ensurecoinstores!(clcfg::NamedTuple, coins::AbstractVector{<:AbstractString}; daterange::AbstractString)::Vector{String}
+function ensurecoinstores!(clcfg::AbstractClassifierConfig, coins::AbstractVector{<:AbstractString}; daterange::AbstractString)::Vector{String}
     return _ensurecoinstores!(clcfg, coins; daterange)
 end
 
@@ -75,7 +75,7 @@ are reused without invalidating predictions.
 If no adapted classifier exists, create and train a new classifier.
 Training samples are compacted into one features × samples Float32 matrix file that is memory mapped for adaptation.
 """
-function trainclassifier!(clcfg::NamedTuple; coinset::AbstractString, daterange::AbstractString, retrain::Bool=false, reinforce_epochs::Integer=0)::Classify.TrendClassifier001
+function trainclassifier!(clcfg::AbstractClassifierConfig; coinset::AbstractString, daterange::AbstractString, retrain::Bool=false, reinforce_epochs::Integer=0)::Classify.TrendClassifier001
     name = classifiername(clcfg; coinset=coinset, daterange=daterange)
     meta = classifiermeta(clcfg; coinset=coinset, daterange=daterange)
     cl = Classify.isclassifierstored(name) ? loadtrendclassifier(clcfg; coinset=coinset, daterange=daterange) : nothing
@@ -121,7 +121,7 @@ Bring the per-coin predictions of the adapted classifier of `clcfg` up to date w
 stores of `coins` and return the coins with predictions. Predictions that cover a prefix of the
 feature store are only extended by the new feature rows.
 """
-function predictcoins!(clcfg::NamedTuple, coins::AbstractVector{<:AbstractString}; coinset::AbstractString, daterange::AbstractString)::Vector{String}
+function predictcoins!(clcfg::AbstractClassifierConfig, coins::AbstractVector{<:AbstractString}; coinset::AbstractString, daterange::AbstractString)::Vector{String}
     name = classifiername(clcfg; coinset=coinset, daterange=daterange)
     cl = loadtrendclassifier(clcfg; coinset=coinset, daterange=daterange)
     featurecols = classifierfeaturecols(clcfg)
@@ -155,7 +155,7 @@ end
 Return the aggregated `(confusion, extendedconfusion)` matrices of the classifier of `clcfg` over
 the sets of `coins` and persist them in the classifier folder.
 """
-function evaluateclassifier(clcfg::NamedTuple, coins::AbstractVector{<:AbstractString}; coinset::AbstractString, daterange::AbstractString)
+function evaluateclassifier(clcfg::AbstractClassifierConfig, coins::AbstractVector{<:AbstractString}; coinset::AbstractString, daterange::AbstractString)
     name = classifiername(clcfg; coinset=coinset, daterange=daterange)
     labels = classifierlabels(clcfg)
     setlevels = unique(partitionconfig(clcfg.partition).samplesets)
@@ -179,7 +179,7 @@ function evaluateclassifier(clcfg::NamedTuple, coins::AbstractVector{<:AbstractS
 end
 
 """Build zero-score replay rows from OHLCV, optionally retaining the configured set partitions."""
-function _seedreplayinput(clcfg::NamedTuple, coin::AbstractString; daterange::AbstractString,
+function _seedreplayinput(clcfg::AbstractClassifierConfig, coin::AbstractString; daterange::AbstractString,
         usepartitions::Bool, startdt::Union{Nothing, DateTime}, enddt::Union{Nothing, DateTime})::DataFrame
     ohlcv = Ohlcv.read(coin)
     odf = Ohlcv.dataframe(ohlcv)
@@ -222,7 +222,7 @@ The initial feature warm-up history is excluded from seeded evaluation rows.
 Seeded rows use the configured set partitions (created if missing) unless `usepartitions=false`
 or an explicit window is given. Existing predictions retain the normal artifact replay behavior.
 """
-function replayinput(clcfg::NamedTuple, coin::AbstractString; coinset::AbstractString, daterange::AbstractString,
+function replayinput(clcfg::AbstractClassifierConfig, coin::AbstractString; coinset::AbstractString, daterange::AbstractString,
         startdt::Union{Nothing, DateTime}=nothing, enddt::Union{Nothing, DateTime}=nothing,
         seedmissing::Bool=false, usepartitions::Bool=true)::DataFrame
     @assert isnothing(startdt) == isnothing(enddt) "startdt=$(startdt) and enddt=$(enddt) must be both given or both nothing"

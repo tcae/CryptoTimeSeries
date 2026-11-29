@@ -20,52 +20,134 @@ settypes() = ["train", "test", "eval"]
 partitionconfig02() = (samplesets = ["train", "test", "train", "train", "eval", "train"], partitionsize=24*60, gapsize=8*60, minpartitionsize=12*60, maxpartitionsize=2*24*60)
 
 #region TradingStrategies
-tradingstrategy01() = TradingStrategy.StrategyConfig(
-    algorithm=TradingStrategy.gain_limit_reversal!, 
-    algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.6, makerfee=0.0025, stoploss=0.05f0), 
-    maxbudgetquote=500f0,
-    makerfee=0.0025)
-tradingstrategy02() = TradingStrategy.StrategyConfig(
-    algorithm=TradingStrategy.gain_limit_reversal!, 
-    algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.6, makerfee=0.0025), 
-    makerfee=0.0025)
+"""Interface for named trading-strategy configuration presets."""
+abstract type AbstractStrategyConfig end
+
+"""A named strategy preset whose symbol parameter is its stable mnemonic."""
+struct StrategyPreset{Id} <: AbstractStrategyConfig end
+
+const STRATEGY_CONFIGS = Dict{String, Function}()
+const FEATURE_CONFIGS = Dict{String, Function}()
+const TARGET_CONFIGS = Dict{String, Function}()
+
+"""Register a uniquely named factory, rejecting duplicate IDs and factories."""
+function _registerfactory!(configs::Dict{String, Function}, id::String, factory::Function; label::String)
+    matchingids = [key for key in keys(configs) if lowercase(key) == lowercase(id)]
+    @assert isempty(matchingids) "$(label) id=$(id) is already registered as $(matchingids)"
+    matchingfactories = [key for (key, registered) in configs if registered === factory]
+    @assert isempty(matchingfactories) "$(label) factory=$(factory) is already registered as $(matchingfactories)"
+    configs[id] = factory
+    return nothing
+end
+
+"""Return the unique registered ID of `factory`, failing if it is missing or ambiguous."""
+function _registeredfactoryid(configs::AbstractDict{String, Function}, factory::Function; label::String)::String
+    matches = [id for (id, registered) in configs if registered === factory]
+    @assert length(matches) == 1 "$(label) factory=$(factory) has registered ids=$(matches); expected exactly one"
+    return only(matches)
+end
+
+"""Register a feature factory under its artifact ID."""
+registerfeature!(id::String, factory::Function) = _registerfactory!(FEATURE_CONFIGS, id, factory; label="features")
+
+"""Register a target factory under its artifact ID."""
+registertarget!(id::String, factory::Function) = _registerfactory!(TARGET_CONFIGS, id, factory; label="targets")
+
+"Return the mnemonic embedded in a strategy preset type."
+strategyid(::StrategyPreset{Id})::String where {Id} = string(Id)
+
+"Register a strategy factory under its preset mnemonic, rejecting duplicate definitions."
+function registerstrategy!(factory::Function, preset::StrategyPreset)
+    id = strategyid(preset)
+    _registerfactory!(STRATEGY_CONFIGS, id, factory; label="strategy")
+    return nothing
+end
+
+"""Return the mnemonic registered for a strategy factory."""
+strategyid(factory::Function)::String = _registeredfactoryid(STRATEGY_CONFIGS, factory; label="strategy")
+
+"Return the StrategyConfig template registered for `preset`."
+strategytemplate(preset::StrategyPreset)::StrategyConfig = strategytemplate(strategyid(preset))
+
+"""S01: gain-limit reversal with a four-hour window, 0.6 threshold, 5% stop loss, and 500 quote budget."""
+function strategy_S01()
+    TradingStrategy.StrategyConfig(
+        algorithm=TradingStrategy.gain_limit_reversal!,
+        algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.6, makerfee=0.0025, stoploss=0.05f0),
+        maxbudgetquote=500f0,
+        makerfee=0.0025)
+end
+registerstrategy!(strategy_S01, StrategyPreset{:S01}())
+"""S02: gain-limit reversal with a four-hour window and 0.6 opening threshold."""
+function strategy_S02()
+    TradingStrategy.StrategyConfig(
+        algorithm=TradingStrategy.gain_limit_reversal!,
+        algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.6, makerfee=0.0025),
+        makerfee=0.0025)
+end
+registerstrategy!(strategy_S02, StrategyPreset{:S02}())
 # original: tradingstrategy03() = TradingStrategy.StrategyConfig(algorithm=TradingStrategy.gain_limit_reversal!, algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.6), makerfee=0.0015)
-tradingstrategy03() = TradingStrategy.StrategyConfig(
-    algorithm=TradingStrategy.gain_limit_reversal!, 
-    algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.3, makerfee=0.0025, incrementgain=0.001f0, stoploss=0.05f0), 
-    makerfee=0.0025, 
-    takerfee=0.004, 
-    enforcemakerlimits=true)
-tradingstrategy04() = TradingStrategy.StrategyConfig(
-    algorithm=TradingStrategy.gain_limit_reversal!, 
-    algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.4, buygain=0f0, makerfee=0.0025), 
-    makerfee=0.0025)
-tradingstrategy05() = TradingStrategy.StrategyConfig(
-    algorithm=TradingStrategy.gain_limit_reversal!, 
-    algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.6, minpricedelta=0.002f0, makerfee=0.0025), 
-    makerfee=0.0025)
-tradingstrategy06() = TradingStrategy.StrategyConfig(
-    algorithm=TradingStrategy.gain_limit_reversal!, 
-    algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.6, minpricedelta=0.002f0, makerfee=0.0025), 
-    makerfee=0.0025)
-tradingstrategy07() = TradingStrategy.StrategyConfig(
-    algorithm=TradingStrategy.gain_limit_reversal!, 
-    algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.4, makerfee=0.0025, incrementgain=0f0, stoploss=0.05f0), 
-    makerfee=0.0025, 
-    takerfee=0.004, 
-    enforcemakerlimits=true)
-tradingstrategy08() = TradingStrategy.StrategyConfig(
-    algorithm=TradingStrategy.gain_limit_reversal_below_regression!, 
-    algorithmconfig=TradingStrategy.GainLimitReversalBelowRegressionConfig(
-        gainlimit=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.4, buygain=0.001f0, incrementgain=0f0, makerfee=0.0025), 
-        triggerdist=0.005f0, 
-        triggerregrwindow=0, # zero disables the trigger regression window, previously 12*60, 
-        trendregrwindow=0, # zero disables the trend regression window, previously 24*60, 
-        trendgainthreshold=0.01f0 / 4f0), 
-    makerfee=0.0025, 
-    takerfee=0.004, 
-    enforcemakerlimits=true)
-gainlimitreversal_belowregression_config(;buygain, sellgain, triggerdist, incrementgain, commonwindow) = TradingStrategy.StrategyConfig(
+"""S03: gain-limit reversal with a 0.3 threshold, 0.1% gain increment, and 5% stop loss."""
+function strategy_S03()
+    TradingStrategy.StrategyConfig(
+        algorithm=TradingStrategy.gain_limit_reversal!,
+        algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.3, makerfee=0.0025, incrementgain=0.001f0, stoploss=0.05f0),
+        makerfee=0.0025,
+        takerfee=0.004,
+        enforcemakerlimits=true)
+end
+registerstrategy!(strategy_S03, StrategyPreset{:S03}())
+"""S04: gain-limit reversal with a 0.4 threshold and zero buy gain."""
+function strategy_S04()
+    TradingStrategy.StrategyConfig(
+        algorithm=TradingStrategy.gain_limit_reversal!,
+        algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.4, buygain=0f0, makerfee=0.0025),
+        makerfee=0.0025)
+end
+registerstrategy!(strategy_S04, StrategyPreset{:S04}())
+"""S05: gain-limit reversal with a 0.6 threshold and 0.2% minimum price delta."""
+function strategy_S05()
+    TradingStrategy.StrategyConfig(
+        algorithm=TradingStrategy.gain_limit_reversal!,
+        algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.6, minpricedelta=0.002f0, makerfee=0.0025),
+        makerfee=0.0025)
+end
+registerstrategy!(strategy_S05, StrategyPreset{:S05}())
+"""S06: gain-limit reversal with a 0.6 threshold and 0.2% minimum price delta."""
+function strategy_S06()
+    TradingStrategy.StrategyConfig(
+        algorithm=TradingStrategy.gain_limit_reversal!,
+        algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.6, minpricedelta=0.002f0, makerfee=0.0025),
+        makerfee=0.0025)
+end
+registerstrategy!(strategy_S06, StrategyPreset{:S06}())
+"""S07: gain-limit reversal with a 0.4 threshold, zero gain increment, and 5% stop loss."""
+function strategy_S07()
+    TradingStrategy.StrategyConfig(
+        algorithm=TradingStrategy.gain_limit_reversal!,
+        algorithmconfig=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.4, makerfee=0.0025, incrementgain=0f0, stoploss=0.05f0),
+        makerfee=0.0025,
+        takerfee=0.004,
+        enforcemakerlimits=true)
+end
+registerstrategy!(strategy_S07, StrategyPreset{:S07}())
+"""S08: below-regression gain-limit reversal with a 0.5% trigger distance and disabled regression windows."""
+function strategy_S08()
+    TradingStrategy.StrategyConfig(
+        algorithm=TradingStrategy.gain_limit_reversal_below_regression!,
+        algorithmconfig=TradingStrategy.GainLimitReversalBelowRegressionConfig(
+            gainlimit=TradingStrategy.GainLimitReversalConfig(maxwindow=4*60, openthreshold=0.4, buygain=0.001f0, incrementgain=0f0, makerfee=0.0025),
+            triggerdist=0.005f0,
+            triggerregrwindow=0, # zero disables the trigger regression window, previously 12*60
+            trendregrwindow=0, # zero disables the trend regression window, previously 24*60
+            trendgainthreshold=0.01f0 / 4f0),
+        makerfee=0.0025,
+        takerfee=0.004,
+        enforcemakerlimits=true)
+end
+registerstrategy!(strategy_S08, StrategyPreset{:S08}())
+"Return a below-regression strategy configuration using the supplied gain and window settings."
+gainlimitreversal_belowregression_config(;buygain, sellgain, triggerdist, incrementgain, commonwindow)::StrategyConfig = TradingStrategy.StrategyConfig(
     algorithm=TradingStrategy.gain_limit_reversal_below_regression!, 
     algorithmconfig=TradingStrategy.GainLimitReversalBelowRegressionConfig(
         gainlimit=TradingStrategy.GainLimitReversalConfig(maxwindow=commonwindow, openthreshold=0.2, buygain=buygain, sellgain=sellgain, incrementgain=incrementgain, makerfee=0.0025), 
@@ -76,9 +158,21 @@ gainlimitreversal_belowregression_config(;buygain, sellgain, triggerdist, increm
     makerfee=0.0025, 
     takerfee=0.004, 
     enforcemakerlimits=true)
-tradingstrategy09() = gainlimitreversal_belowregression_config(buygain=0.001f0, sellgain=0.01f0, triggerdist=0.005f0, incrementgain=0f0, commonwindow=4*60)
-tradingstrategy10() = gainlimitreversal_belowregression_config(buygain=0.001f0, sellgain=0.015f0, triggerdist=0.01f0, incrementgain=0f0, commonwindow=4*60)
-tradingstrategy11() = gainlimitreversal_belowregression_config(buygain=0.001f0, sellgain=0.015f0, triggerdist=0.01f0, incrementgain=0f0, commonwindow=24*60)
+"""S09: below-regression reversal with 0.1% buy gain, 1% sell gain, and a four-hour window."""
+function strategy_S09()
+    gainlimitreversal_belowregression_config(buygain=0.001f0, sellgain=0.01f0, triggerdist=0.005f0, incrementgain=0f0, commonwindow=4*60)
+end
+registerstrategy!(strategy_S09, StrategyPreset{:S09}())
+"""S10: below-regression reversal with 0.1% buy gain, 1.5% sell gain, and a four-hour window."""
+function strategy_S10()
+    gainlimitreversal_belowregression_config(buygain=0.001f0, sellgain=0.015f0, triggerdist=0.01f0, incrementgain=0f0, commonwindow=4*60)
+end
+registerstrategy!(strategy_S10, StrategyPreset{:S10}())
+"""S11: S10 parameters with a 24-hour regression and gain-limit window."""
+function strategy_S11()
+    gainlimitreversal_belowregression_config(buygain=0.001f0, sellgain=0.015f0, triggerdist=0.01f0, incrementgain=0f0, commonwindow=24*60)
+end
+registerstrategy!(strategy_S11, StrategyPreset{:S11}())
 #endregion TradingStrategies
 
 #region FeaturesConfig
@@ -102,6 +196,7 @@ function trendf6config01()
     Features.addrelvol!(featcfg, short=5, long=60*6, offset=0)
     return featcfg
 end
+registerfeature!("F01", trendf6config01)
 
 "like trendf6config01 but without the 5min std element and only with 1* 5min regr"
 function trendf6config03()
@@ -117,6 +212,7 @@ function trendf6config03()
     Features.addrelvol!(featcfg, short=5, long=60*6, offset=0)
     return featcfg
 end
+registerfeature!("F03", trendf6config03)
 
 "like trendf6config01 but without the 5min std and regr elements - just starting with 15min"
 function trendf6config04()
@@ -131,6 +227,7 @@ function trendf6config04()
     Features.addrelvol!(featcfg, short=5, long=60*6, offset=0)
     return featcfg
 end
+registerfeature!("F04", trendf6config04)
 
 "like trendf6config03 but the larger regr grad starting without offset"
 function trendf6config05()
@@ -146,6 +243,7 @@ function trendf6config05()
     Features.addrelvol!(featcfg, short=5, long=60*6, offset=0)
     return featcfg
 end
+registerfeature!("F05", trendf6config05)
 
 "like trendf6config05 but with an added 12h regr grad"
 function trendf6config06()
@@ -162,6 +260,7 @@ function trendf6config06()
     Features.addrelvol!(featcfg, short=5, long=60*6, offset=0)
     return featcfg
 end
+registerfeature!("F06", trendf6config06)
 
 "like trendf6config06 but with an added 3*24h regr grad"
 function trendf6config07()
@@ -179,6 +278,7 @@ function trendf6config07()
     Features.addrelvol!(featcfg, short=5, long=60*6, offset=0)
     return featcfg
 end
+registerfeature!("F07", trendf6config07)
 
 "long trend features without offset"
 function trendf6config08()
@@ -193,6 +293,7 @@ function trendf6config08()
     Features.addrelvol!(featcfg, short=15, long=3*24*60, offset=0)
     return featcfg
 end
+registerfeature!("F08", trendf6config08)
 
 "short feature vector relying on grad without offset"
 function trendf6config09()
@@ -206,6 +307,7 @@ function trendf6config09()
     Features.addrelvol!(featcfg, short=5, long=60*6, offset=0)
     return featcfg
 end
+registerfeature!("F09", trendf6config09)
 
 "short feature vector relying on grad without offset"
 function trendf6config10()
@@ -217,6 +319,7 @@ function trendf6config10()
     Features.addrelvol!(featcfg, short=5, long=60*6, offset=0)
     return featcfg
 end
+registerfeature!("F10", trendf6config10)
 
 "short feature vector relying on grad without offset"
 function trendf6config11()
@@ -229,6 +332,7 @@ function trendf6config11()
     Features.addrelvol!(featcfg, short=5, long=60*6, offset=0)
     return featcfg
 end
+registerfeature!("F11", trendf6config11)
 
 "short feature vector relying on grad without offset - short regressions for SINE and DOUBLESINE only"
 function trendf6config12()
@@ -241,6 +345,7 @@ function trendf6config12()
     Features.addrelvol!(featcfg, short=15, long=24*60, offset=0)
     return featcfg
 end
+registerfeature!("F12", trendf6config12)
 
 "short feature vector relying on grad without offset"
 function trendf6config13()
@@ -253,6 +358,7 @@ function trendf6config13()
     Features.addrelvol!(featcfg, short=15, long=3*24*60, offset=0)
     return featcfg
 end
+registerfeature!("F13", trendf6config13)
 
 "short feature vector relying on grad without offset"
 function trendf6config14()
@@ -265,6 +371,7 @@ function trendf6config14()
     Features.addrelvol!(featcfg, short=5, long=24*60, offset=0)
     return featcfg
 end
+registerfeature!("F14", trendf6config14)
 
 "short feature vector relying on grad without offset"
 function trendf6config15()
@@ -277,6 +384,7 @@ function trendf6config15()
     Features.addrelvol!(featcfg, short=60, long=10*24*60, offset=0)
     return featcfg
 end
+registerfeature!("F15", trendf6config15)
 
 "provide direction with standard deviation and their upper and lower relative bounds distance for given window"
 function boundsf6config01(window)
@@ -288,6 +396,7 @@ function boundsf6config01(window)
     return featcfg
 end
 
+"""F16: normalized gradients from five minutes to four hours, distances, and relative volume."""
 function trendf6config16()
     featcfg = Features.Features006()
     for window in (5, 15, 60, 4*60)
@@ -298,7 +407,9 @@ function trendf6config16()
     Features.addrelvol!(featcfg, short=5, long=6*60)
     return featcfg
 end
+registerfeature!("F16", trendf6config16)
 
+"""F17: normalized gradients from fifteen minutes to twelve hours and relative volume."""
 function trendf6config17()
     featcfg = Features.Features006()
     for window in (15, 60, 4*60, 12*60)
@@ -307,7 +418,9 @@ function trendf6config17()
     Features.addrelvol!(featcfg, short=5, long=6*60)
     return featcfg
 end
+registerfeature!("F17", trendf6config17)
 
+"""F18: normalized gradients from one hour to three days and relative volume."""
 function trendf6config18()
     featcfg = Features.Features006()
     for window in (60, 4*60, 24*60, 3*24*60)
@@ -316,7 +429,9 @@ function trendf6config18()
     Features.addrelvol!(featcfg, short=5, long=6*60)
     return featcfg
 end
+registerfeature!("F18", trendf6config18)
 
+"""Build normalized trend features for the four supplied window lengths."""
 function trendf6configlst(lead, support, xsupport, trend)
     featcfg = Features.Features006()
     for window in (lead, support, xsupport, trend)
@@ -328,9 +443,15 @@ function trendf6configlst(lead, support, xsupport, trend)
     return featcfg
 end
 
+"""F19: normalized trend features spanning five minutes to four hours."""
 trendf6config19() = trendf6configlst(5, 15, 60, 4*60)
+registerfeature!("F19", trendf6config19)
+"""F20: normalized trend features spanning fifteen minutes to twelve hours."""
 trendf6config20() = trendf6configlst(15, 60, 4*60, 12*60)
+registerfeature!("F20", trendf6config20)
+"""F21: normalized trend features spanning one hour to three days."""
 trendf6config21() = trendf6configlst(60, 4*60, 24*60, 3*24*60)
+registerfeature!("F21", trendf6config21)
 
 """Extend F09 with four pivot extreme-development inputs at a 1% band and four-hour window."""
 function trend6config22()
@@ -345,6 +466,7 @@ function trend6config22()
     Features.addextremes!(featcfg; bandratio=0.01, maxwindow=4*60)
     return featcfg
 end
+registerfeature!("F22", trend6config22)
 
 #endregion FeaturesConfig
 
@@ -359,43 +481,180 @@ end
 # Content hashes of features, targets and sets configs are stored with the artifacts and asserted on load,
 # i.e. a changed registry entry requires a new id.
 
-const FEATURE_CONFIGS = Dict{String, Function}(
-    "F01" => trendf6config01, "F03" => trendf6config03, "F04" => trendf6config04, "F05" => trendf6config05,
-    "F06" => trendf6config06, "F07" => trendf6config07, "F08" => trendf6config08, "F09" => trendf6config09,
-    "F10" => trendf6config10, "F11" => trendf6config11, "F12" => trendf6config12, "F13" => trendf6config13,
-    "F14" => trendf6config14, "F15" => trendf6config15,
-    "F16" => trendf6config16, "F17" => trendf6config17, "F18" => trendf6config18,
-    "F19" => trendf6config19, "F20" => trendf6config20, "F21" => trendf6config21,
-    "F22" => trend6config22
-)
+"""T01 target preset:
 
-const TARGET_CONFIGS = Dict{String, Function}(
-    "T01" => () -> Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow),
-    "T02" => () -> Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.05, longhold=0.03, shorthold=-0.03, shortopen=-0.05)), holdbehaviormode=Targets.beyond_maxwindow),
-    "T03" => () -> Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.02, longhold=0.01, shorthold=-0.01, shortopen=-0.02)), holdbehaviormode=Targets.beyond_maxwindow),
-    "T04" => () -> Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.007, longhold=0.005, shorthold=-0.005, shortopen=-0.007)), holdbehaviormode=Targets.beyond_maxwindow),
-    "T05" => () -> Targets.Trend04(0, 4*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow),
-    "T06" => () -> Targets.Trend04(2, 4*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow),
-    "T07" => () -> Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.01, longhold=0.005, shorthold=-0.005, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow),
-    "T08" => () -> Targets.Trend04(10, 2*60, Targets.thresholds((longopen=0.01, longhold=0.005, shorthold=-0.005, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow),
-    "T09" => () -> Targets.Trend04(10, 2*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow),
-    "T10" => () -> Targets.Trend04(10, 1*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow),
-    "T12" => () -> Targets.Trend04(10, 24*60, Targets.thresholds((longopen=0.05, longhold=0.01, shorthold=-0.01, shortopen=-0.05)), holdbehaviormode=Targets.beyond_maxwindow),
-    "T14" => () -> Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.no_hold),
-    "T15" => () -> Targets.Trend04(10, 60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.no_hold),
-    "T16" => () -> Targets.Trend04(10, 2*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.no_hold),
-    "T17" => () -> Targets.Trend04(60, 24*60, Targets.thresholds((longopen=0.05, longhold=0.05, shorthold=-0.05, shortopen=-0.05)), holdbehaviormode=Targets.no_hold),
-    "T18" => () -> Targets.TrendRegression(5, 0.01, -0.01),
-    "T19" => () -> Targets.TrendRegression(24*60, 0.01, -0.01),
-    "T20" => () -> Targets.TrendRegression(4*60, 0.005, -0.005),
-    "T21" => () -> Targets.TrendRegression(3*24*60, 0.05, -0.05),
-    "T22" => () -> Targets.TrendRegression(4*60, 0.01, -0.01),
-    "T23" => () -> Targets.TrendRegression(4*60, 0.02, -0.02),
-    "T24" => () -> Targets.Trend05(leadregr=5, supportregr=15, trendregr=4*60, triggerdist=0.01f0, targetgain=0.01f0, targetminutes=480),
-    "T25" => () -> Targets.Trend05(leadregr=15, supportregr=60, trendregr=12*60, triggerdist=0.02f0, targetgain=0.02f0, targetminutes=480),
-    "T26" => () -> Targets.Trend05(leadregr=60, supportregr=4*60, trendregr=3*24*60, triggerdist=0.05f0, targetgain=0.05f0, targetminutes=480),
-    "T28" => () -> Targets.Trend07(bandratio=0.01, openwindow=2*60, maxwindow=4*60),
-)
+    Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+"""
+target_T01() = Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+registertarget!("T01", target_T01)
+
+"""T02 target preset:
+
+    Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.05, longhold=0.03, shorthold=-0.03, shortopen=-0.05)), holdbehaviormode=Targets.beyond_maxwindow)
+"""
+target_T02() = Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.05, longhold=0.03, shorthold=-0.03, shortopen=-0.05)), holdbehaviormode=Targets.beyond_maxwindow)
+registertarget!("T02", target_T02)
+
+"""T03 target preset:
+
+    Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.02, longhold=0.01, shorthold=-0.01, shortopen=-0.02)), holdbehaviormode=Targets.beyond_maxwindow)
+"""
+target_T03() = Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.02, longhold=0.01, shorthold=-0.01, shortopen=-0.02)), holdbehaviormode=Targets.beyond_maxwindow)
+registertarget!("T03", target_T03)
+
+"""T04 target preset:
+
+    Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.007, longhold=0.005, shorthold=-0.005, shortopen=-0.007)), holdbehaviormode=Targets.beyond_maxwindow)
+"""
+target_T04() = Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.007, longhold=0.005, shorthold=-0.005, shortopen=-0.007)), holdbehaviormode=Targets.beyond_maxwindow)
+registertarget!("T04", target_T04)
+
+"""T05 target preset:
+
+    Targets.Trend04(0, 4*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+"""
+target_T05() = Targets.Trend04(0, 4*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+registertarget!("T05", target_T05)
+
+"""T06 target preset:
+
+    Targets.Trend04(2, 4*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+"""
+target_T06() = Targets.Trend04(2, 4*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+registertarget!("T06", target_T06)
+
+"""T07 target preset:
+
+    Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.01, longhold=0.005, shorthold=-0.005, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+"""
+target_T07() = Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.01, longhold=0.005, shorthold=-0.005, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+registertarget!("T07", target_T07)
+
+"""T08 target preset:
+
+    Targets.Trend04(10, 2*60, Targets.thresholds((longopen=0.01, longhold=0.005, shorthold=-0.005, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+"""
+target_T08() = Targets.Trend04(10, 2*60, Targets.thresholds((longopen=0.01, longhold=0.005, shorthold=-0.005, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+registertarget!("T08", target_T08)
+
+"""T09 target preset:
+
+    Targets.Trend04(10, 2*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+"""
+target_T09() = Targets.Trend04(10, 2*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+registertarget!("T09", target_T09)
+
+"""T10 target preset:
+
+    Targets.Trend04(10, 1*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+"""
+target_T10() = Targets.Trend04(10, 1*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.beyond_maxwindow)
+registertarget!("T10", target_T10)
+
+"""T12 target preset:
+
+    Targets.Trend04(10, 24*60, Targets.thresholds((longopen=0.05, longhold=0.01, shorthold=-0.01, shortopen=-0.05)), holdbehaviormode=Targets.beyond_maxwindow)
+"""
+target_T12() = Targets.Trend04(10, 24*60, Targets.thresholds((longopen=0.05, longhold=0.01, shorthold=-0.01, shortopen=-0.05)), holdbehaviormode=Targets.beyond_maxwindow)
+registertarget!("T12", target_T12)
+
+"""T14 target preset:
+
+    Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.no_hold)
+"""
+target_T14() = Targets.Trend04(10, 4*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.no_hold)
+registertarget!("T14", target_T14)
+
+"""T15 target preset:
+
+    Targets.Trend04(10, 60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.no_hold)
+"""
+target_T15() = Targets.Trend04(10, 60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.no_hold)
+registertarget!("T15", target_T15)
+
+"""T16 target preset:
+
+    Targets.Trend04(10, 2*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.no_hold)
+"""
+target_T16() = Targets.Trend04(10, 2*60, Targets.thresholds((longopen=0.01, longhold=0.01, shorthold=-0.01, shortopen=-0.01)), holdbehaviormode=Targets.no_hold)
+registertarget!("T16", target_T16)
+
+"""T17 target preset:
+
+    Targets.Trend04(60, 24*60, Targets.thresholds((longopen=0.05, longhold=0.05, shorthold=-0.05, shortopen=-0.05)), holdbehaviormode=Targets.no_hold)
+"""
+target_T17() = Targets.Trend04(60, 24*60, Targets.thresholds((longopen=0.05, longhold=0.05, shorthold=-0.05, shortopen=-0.05)), holdbehaviormode=Targets.no_hold)
+registertarget!("T17", target_T17)
+
+"""T18 target preset:
+
+    Targets.TrendRegression(5, 0.01, -0.01)
+"""
+target_T18() = Targets.TrendRegression(5, 0.01, -0.01)
+registertarget!("T18", target_T18)
+
+"""T19 target preset:
+
+    Targets.TrendRegression(24*60, 0.01, -0.01)
+"""
+target_T19() = Targets.TrendRegression(24*60, 0.01, -0.01)
+registertarget!("T19", target_T19)
+
+"""T20 target preset:
+
+    Targets.TrendRegression(4*60, 0.005, -0.005)
+"""
+target_T20() = Targets.TrendRegression(4*60, 0.005, -0.005)
+registertarget!("T20", target_T20)
+
+"""T21 target preset:
+
+    Targets.TrendRegression(3*24*60, 0.05, -0.05)
+"""
+target_T21() = Targets.TrendRegression(3*24*60, 0.05, -0.05)
+registertarget!("T21", target_T21)
+
+"""T22 target preset:
+
+    Targets.TrendRegression(4*60, 0.01, -0.01)
+"""
+target_T22() = Targets.TrendRegression(4*60, 0.01, -0.01)
+registertarget!("T22", target_T22)
+
+"""T23 target preset:
+
+    Targets.TrendRegression(4*60, 0.02, -0.02)
+"""
+target_T23() = Targets.TrendRegression(4*60, 0.02, -0.02)
+registertarget!("T23", target_T23)
+
+"""T24 target preset:
+
+    Targets.Trend05(leadregr=5, supportregr=15, trendregr=4*60, triggerdist=0.01f0, targetgain=0.01f0, targetminutes=480)
+"""
+target_T24() = Targets.Trend05(leadregr=5, supportregr=15, trendregr=4*60, triggerdist=0.01f0, targetgain=0.01f0, targetminutes=480)
+registertarget!("T24", target_T24)
+
+"""T25 target preset:
+
+    Targets.Trend05(leadregr=15, supportregr=60, trendregr=12*60, triggerdist=0.02f0, targetgain=0.02f0, targetminutes=480)
+"""
+target_T25() = Targets.Trend05(leadregr=15, supportregr=60, trendregr=12*60, triggerdist=0.02f0, targetgain=0.02f0, targetminutes=480)
+registertarget!("T25", target_T25)
+
+"""T26 target preset:
+
+    Targets.Trend05(leadregr=60, supportregr=4*60, trendregr=3*24*60, triggerdist=0.05f0, targetgain=0.05f0, targetminutes=480)
+"""
+target_T26() = Targets.Trend05(leadregr=60, supportregr=4*60, trendregr=3*24*60, triggerdist=0.05f0, targetgain=0.05f0, targetminutes=480)
+registertarget!("T26", target_T26)
+
+"""T28 target preset:
+
+    Targets.Trend07(bandratio=0.01, openwindow=2*60, maxwindow=4*60)
+"""
+target_T28() = Targets.Trend07(bandratio=0.01, openwindow=2*60, maxwindow=4*60)
+registertarget!("T28", target_T28)
 
 """
 Partitions are used by TrendDetector but RegimeTraining only uses the derived ratio of train:eval:test splits and the gap information.
@@ -420,149 +679,178 @@ const MODEL_CONFIGS = Dict{String, Function}(
     "M009" => Classify.model009, "M010" => Classify.model010, "M011" => Classify.model011,
 )
 
-const STRATEGY_CONFIGS = Dict{String, Function}(
-    "S01" => tradingstrategy01, "S02" => tradingstrategy02, "S03" => tradingstrategy03, "S04" => tradingstrategy04,
-    "S05" => tradingstrategy05, "S06" => tradingstrategy06, "S07" => tradingstrategy07, "S08" => tradingstrategy08,
-    "S09" => tradingstrategy09, "S10" => tradingstrategy10, "S11" => tradingstrategy11,
-)
+"""Interface for classifier presets exposing feature, target, partition, model, balancing, and variant fields."""
+abstract type AbstractClassifierConfig end
 
-"Return a classifier config that is independent of the coin set and date range it is trained on."
-clconfig(features::AbstractString, targets::AbstractString, model::AbstractString; classbalancing::Bool=true, partition::AbstractString="P02", variant::AbstractString="") =
-    (features=String(features), targets=String(targets), partition=String(partition), model=String(model), classbalancing=classbalancing, variant=String(variant))
+"""Immutable classifier preset parameters; `classifierbasename` derives its mnemonic from these fields."""
+struct ClassifierConfig <: AbstractClassifierConfig
+    features::String
+    targets::String
+    partition::String
+    model::String
+    classbalancing::Bool
+    variant::String
+end
+
+"Compare classifier presets by their configuration values."
+Base.:(==)(left::ClassifierConfig, right::ClassifierConfig) =
+    all(field -> getfield(left, field) == getfield(right, field), fieldnames(ClassifierConfig))
+
+"""Return a classifier config from component IDs, independent of its coin set and date range."""
+clconfig(features::AbstractString, targets::AbstractString, model::AbstractString; classbalancing::Bool=true, partition::AbstractString="P02", variant::AbstractString="")::ClassifierConfig =
+    ClassifierConfig(String(features), String(targets), String(partition), String(model), classbalancing, String(variant))
+
+"""Return a classifier config from registered feature, target, and model factories."""
+function clconfig(features::Function, targets::Function, model::Function; classbalancing::Bool=true, partition::AbstractString="P02", variant::AbstractString="")::ClassifierConfig
+    return clconfig(
+        _registeredfactoryid(FEATURE_CONFIGS, features; label="features"),
+        _registeredfactoryid(TARGET_CONFIGS, targets; label="targets"),
+        _registeredfactoryid(MODEL_CONFIGS, model; label="model");
+        classbalancing=classbalancing, partition=partition, variant=variant)
+end
 
 "Return the classifier base name `Fxx-Txx-Pxx-Mxxx-Bx[-variant]` of a classifier config."
-classifierbasename(clcfg::NamedTuple)::String = join([clcfg.features, clcfg.targets, clcfg.partition, clcfg.model, clcfg.classbalancing ? "B1" : "B0"], "-") * (isempty(clcfg.variant) ? "" : "-" * clcfg.variant)
+classifierbasename(clcfg::AbstractClassifierConfig)::String = join([clcfg.features, clcfg.targets, clcfg.partition, clcfg.model, clcfg.classbalancing ? "B1" : "B0"], "-") * (isempty(clcfg.variant) ? "" : "-" * clcfg.variant)
 
 "Return the unique classifier artifact name of a classifier config trained on `coinset` within `daterange`."
-classifiername(clcfg::NamedTuple; coinset::AbstractString, daterange::AbstractString)::String = classifierbasename(clcfg) * "-" * String(coinset) * "-" * String(daterange)
+classifiername(clcfg::AbstractClassifierConfig; coinset::AbstractString, daterange::AbstractString)::String = classifierbasename(clcfg) * "-" * String(coinset) * "-" * String(daterange)
 
-const CLASSIFIER_CONFIGS = Dict{String, NamedTuple}(classifierbasename(c) => c for c in [
-    clconfig("F01", "T01", "M002"),                         # former mk009
-    clconfig("F01", "T05", "M002"),                         # former mk016
-    clconfig("F01", "T06", "M002"),                         # former mk017
-    clconfig("F03", "T01", "M002"),                         # former mk018
-    clconfig("F04", "T01", "M002"),                         # former mk019
-    clconfig("F05", "T06", "M002"),                         # former mk020
-    clconfig("F06", "T06", "M002"),                         # former mk021
-    clconfig("F07", "T06", "M002"),                         # former mk022
-    clconfig("F01", "T07", "M002"),                         # former mk023
-    clconfig("F01", "T08", "M002"),                         # former mk024
-    clconfig("F01", "T09", "M002"),                         # former mk025
-    clconfig("F01", "T09", "M002"; classbalancing=false),   # former mk025b
-    clconfig("F01", "T08", "M002"; classbalancing=false),   # former mk025C, mk025D, mk025E
-    clconfig("F01", "T10", "M002"),                         # former mk026
-    clconfig("F08", "T12", "M002"),                         # former mk027
-    clconfig("F01", "T01", "M002"; classbalancing=false),   # former mk028, mk029
-    clconfig("F09", "T09", "M002"; classbalancing=false),   # former mk030
-    clconfig("F09", "T09", "M002"),                         # former mk031, mk032, mk037, mk046 - mk049
-    clconfig("F09", "T09", "M011"),                         
-    clconfig("F09", "T01", "M002"),                         # former mk033
-    clconfig("F09", "T07", "M002"),                         # former mk034
-    clconfig("F10", "T14", "M002"),                         # former mk035
-    clconfig("F11", "T15", "M002"),                         # former mk036
-    clconfig("F09", "T16", "M002"),                         # former mk038, mk038b
-    clconfig("F09", "T16", "M011"),                         
-    clconfig("F12", "T17", "M002"),                         # former mk039
-    clconfig("F12", "T18", "M002"),                         # former mk040, short regressions for SINE and DOUBLESINE
-    clconfig("F13", "T19", "M002"),                         # former mk041
-    clconfig("F14", "T20", "M002"),                         # former mk042
-    clconfig("F15", "T21", "M002"),                         # former mk043
-    clconfig("F14", "T22", "M002"),                         # former mk044
-    clconfig("F14", "T23", "M002"),                         # former mk045
-    clconfig("F09", "T24", "M002"),                         # former mk050
-    clconfig("F10", "T25", "M002"),
-    clconfig("F09", "T24", "M008"),                         # former mk050
-    clconfig("F10", "T25", "M008"),
-    clconfig("F16", "T16", "M008"),
-    clconfig("F16", "T09", "M008"),
-    clconfig("F16", "T24", "M008"),
-    clconfig("F17", "T25", "M008"),
-    clconfig("F18", "T26", "M008"),
-    clconfig("F19", "T24", "M008"),
-    clconfig("F19", "T24", "M009"),
-    clconfig("F19", "T24", "M010"),
-    clconfig("F19", "T24", "M011"),
-    clconfig("F20", "T25", "M008"),
-    clconfig("F20", "T25", "M011"),
-    clconfig("F21", "T26", "M008"),
-    clconfig("F21", "T26", "M011"),
-    clconfig("F22", "T28", "M011"),
-    clconfig("F22", "T09", "M011"),
-])
+const CLASSIFIER_CONFIGS = Dict{String, ClassifierConfig}()
 
-"Return a trading strategy context of a classifier (base name) and a strategy id."
-tsentry(configname::AbstractString, classifier::AbstractString, strategy::AbstractString) = (configname=String(configname), classifier=String(classifier), strategy=String(strategy))
+"Register a classifier config under its derived basename, rejecting duplicate definitions."
+function registerclassifierconfig!(cfg::ClassifierConfig)
+    basename = classifierbasename(cfg)
+    @assert !haskey(CLASSIFIER_CONFIGS, basename) "classifier basename=$(basename) is already registered; registered=$(sort!(collect(keys(CLASSIFIER_CONFIGS))))"
+    CLASSIFIER_CONFIGS[basename] = cfg
+    return cfg
+end
+
+const CL_F01_T01_M002_B1 = registerclassifierconfig!(clconfig(trendf6config01, target_T01, Classify.model002))
+const CL_F01_T05_M002_B1 = registerclassifierconfig!(clconfig(trendf6config01, target_T05, Classify.model002))
+const CL_F01_T06_M002_B1 = registerclassifierconfig!(clconfig(trendf6config01, target_T06, Classify.model002))
+const CL_F03_T01_M002_B1 = registerclassifierconfig!(clconfig(trendf6config03, target_T01, Classify.model002))
+const CL_F04_T01_M002_B1 = registerclassifierconfig!(clconfig(trendf6config04, target_T01, Classify.model002))
+const CL_F05_T06_M002_B1 = registerclassifierconfig!(clconfig(trendf6config05, target_T06, Classify.model002))
+const CL_F06_T06_M002_B1 = registerclassifierconfig!(clconfig(trendf6config06, target_T06, Classify.model002))
+const CL_F07_T06_M002_B1 = registerclassifierconfig!(clconfig(trendf6config07, target_T06, Classify.model002))
+const CL_F01_T07_M002_B1 = registerclassifierconfig!(clconfig(trendf6config01, target_T07, Classify.model002))
+const CL_F01_T08_M002_B1 = registerclassifierconfig!(clconfig(trendf6config01, target_T08, Classify.model002))
+const CL_F01_T09_M002_B1 = registerclassifierconfig!(clconfig(trendf6config01, target_T09, Classify.model002))
+const CL_F01_T09_M002_B0 = registerclassifierconfig!(clconfig(trendf6config01, target_T09, Classify.model002; classbalancing=false))
+const CL_F01_T08_M002_B0 = registerclassifierconfig!(clconfig(trendf6config01, target_T08, Classify.model002; classbalancing=false))
+const CL_F01_T10_M002_B1 = registerclassifierconfig!(clconfig(trendf6config01, target_T10, Classify.model002))
+const CL_F08_T12_M002_B1 = registerclassifierconfig!(clconfig(trendf6config08, target_T12, Classify.model002))
+const CL_F01_T01_M002_B0 = registerclassifierconfig!(clconfig(trendf6config01, target_T01, Classify.model002; classbalancing=false))
+const CL_F09_T09_M002_B0 = registerclassifierconfig!(clconfig(trendf6config09, target_T09, Classify.model002; classbalancing=false))
+const CL_F09_T09_M002_B1 = registerclassifierconfig!(clconfig(trendf6config09, target_T09, Classify.model002))
+const CL_F09_T09_M011_B1 = registerclassifierconfig!(clconfig(trendf6config09, target_T09, Classify.model011))
+const CL_F09_T01_M002_B1 = registerclassifierconfig!(clconfig(trendf6config09, target_T01, Classify.model002))
+const CL_F09_T07_M002_B1 = registerclassifierconfig!(clconfig(trendf6config09, target_T07, Classify.model002))
+const CL_F10_T14_M002_B1 = registerclassifierconfig!(clconfig(trendf6config10, target_T14, Classify.model002))
+const CL_F11_T15_M002_B1 = registerclassifierconfig!(clconfig(trendf6config11, target_T15, Classify.model002))
+const CL_F09_T16_M002_B1 = registerclassifierconfig!(clconfig(trendf6config09, target_T16, Classify.model002))
+const CL_F09_T16_M011_B1 = registerclassifierconfig!(clconfig(trendf6config09, target_T16, Classify.model011))
+const CL_F12_T17_M002_B1 = registerclassifierconfig!(clconfig(trendf6config12, target_T17, Classify.model002))
+const CL_F12_T18_M002_B1 = registerclassifierconfig!(clconfig(trendf6config12, target_T18, Classify.model002))
+const CL_F13_T19_M002_B1 = registerclassifierconfig!(clconfig(trendf6config13, target_T19, Classify.model002))
+const CL_F14_T20_M002_B1 = registerclassifierconfig!(clconfig(trendf6config14, target_T20, Classify.model002))
+const CL_F15_T21_M002_B1 = registerclassifierconfig!(clconfig(trendf6config15, target_T21, Classify.model002))
+const CL_F14_T22_M002_B1 = registerclassifierconfig!(clconfig(trendf6config14, target_T22, Classify.model002))
+const CL_F14_T23_M002_B1 = registerclassifierconfig!(clconfig(trendf6config14, target_T23, Classify.model002))
+const CL_F09_T24_M002_B1 = registerclassifierconfig!(clconfig(trendf6config09, target_T24, Classify.model002))
+const CL_F10_T25_M002_B1 = registerclassifierconfig!(clconfig(trendf6config10, target_T25, Classify.model002))
+const CL_F09_T24_M008_B1 = registerclassifierconfig!(clconfig(trendf6config09, target_T24, Classify.model008))
+const CL_F10_T25_M008_B1 = registerclassifierconfig!(clconfig(trendf6config10, target_T25, Classify.model008))
+const CL_F16_T16_M008_B1 = registerclassifierconfig!(clconfig(trendf6config16, target_T16, Classify.model008))
+const CL_F16_T09_M008_B1 = registerclassifierconfig!(clconfig(trendf6config16, target_T09, Classify.model008))
+const CL_F16_T24_M008_B1 = registerclassifierconfig!(clconfig(trendf6config16, target_T24, Classify.model008))
+const CL_F17_T25_M008_B1 = registerclassifierconfig!(clconfig(trendf6config17, target_T25, Classify.model008))
+const CL_F18_T26_M008_B1 = registerclassifierconfig!(clconfig(trendf6config18, target_T26, Classify.model008))
+const CL_F19_T24_M008_B1 = registerclassifierconfig!(clconfig(trendf6config19, target_T24, Classify.model008))
+const CL_F19_T24_M009_B1 = registerclassifierconfig!(clconfig(trendf6config19, target_T24, Classify.model009))
+const CL_F19_T24_M010_B1 = registerclassifierconfig!(clconfig(trendf6config19, target_T24, Classify.model010))
+const CL_F19_T24_M011_B1 = registerclassifierconfig!(clconfig(trendf6config19, target_T24, Classify.model011))
+const CL_F20_T25_M008_B1 = registerclassifierconfig!(clconfig(trendf6config20, target_T25, Classify.model008))
+const CL_F20_T25_M011_B1 = registerclassifierconfig!(clconfig(trendf6config20, target_T25, Classify.model011))
+const CL_F21_T26_M008_B1 = registerclassifierconfig!(clconfig(trendf6config21, target_T26, Classify.model008))
+const CL_F21_T26_M011_B1 = registerclassifierconfig!(clconfig(trendf6config21, target_T26, Classify.model011))
+const CL_F22_T28_M011_B1 = registerclassifierconfig!(clconfig(trend6config22, target_T28, Classify.model011))
+const CL_F22_T09_M011_B1 = registerclassifierconfig!(clconfig(trend6config22, target_T09, Classify.model011))
+
+"""Return a trading strategy context using a classifier and a strategy preset or registered factory."""
+tsentry(configname::AbstractString, classifier::AbstractClassifierConfig, strategy::Union{AbstractStrategyConfig, Function}) =
+    (configname=String(configname), classifier=classifierbasename(classifier), strategy=strategyid(strategy))
 
 # Keys of former TrendDetector configs are kept for CLI continuity; 101-103 are the former ts001-ts003.
 const TS_CONFIGS = Dict{String, NamedTuple}(cfg.configname => cfg for cfg in [
-    tsentry("009", "F01-T01-P02-M002-B1", "S02"),
-    tsentry("016", "F01-T05-P02-M002-B1", "S02"),
-    tsentry("017", "F01-T06-P02-M002-B1", "S02"),
-    tsentry("018", "F03-T01-P02-M002-B1", "S02"),
-    tsentry("019", "F04-T01-P02-M002-B1", "S02"),
-    tsentry("020", "F05-T06-P02-M002-B1", "S02"),
-    tsentry("021", "F06-T06-P02-M002-B1", "S02"),
-    tsentry("022", "F07-T06-P02-M002-B1", "S02"),
-    tsentry("023", "F01-T07-P02-M002-B1", "S02"),
-    tsentry("024", "F01-T08-P02-M002-B1", "S02"),
-    tsentry("025", "F01-T09-P02-M002-B1", "S02"),
-    tsentry("025b", "F01-T09-P02-M002-B0", "S02"),
-    tsentry("025C", "F01-T08-P02-M002-B0", "S02"),
-    tsentry("025D", "F01-T08-P02-M002-B0", "S02"),
-    tsentry("025E", "F01-T08-P02-M002-B0", "S02"),
-    tsentry("026", "F01-T10-P02-M002-B1", "S02"),
-    tsentry("027", "F08-T12-P02-M002-B1", "S02"),
-    tsentry("028", "F01-T01-P02-M002-B0", "S02"),
-    tsentry("029", "F01-T01-P02-M002-B0", "S02"),
-    tsentry("030", "F09-T09-P02-M002-B0", "S02"),
-    tsentry("031", "F09-T09-P02-M002-B1", "S02"),
-    tsentry("032", "F09-T09-P02-M002-B1", "S02"),
-    tsentry("033", "F09-T01-P02-M002-B1", "S02"),
-    tsentry("034", "F09-T07-P02-M002-B1", "S02"),
-    tsentry("035", "F10-T14-P02-M002-B1", "S02"),
-    tsentry("036", "F11-T15-P02-M002-B1", "S02"),
-    tsentry("037", "F09-T09-P02-M002-B1", "S02"),
-    tsentry("038", "F09-T16-P02-M002-B1", "S03"),
-    tsentry("038b", "F09-T16-P02-M002-B1", "S03"),
-    tsentry("039", "F12-T17-P02-M002-B1", "S02"),
-    tsentry("040", "F12-T18-P02-M002-B1", "S02"),
-    tsentry("041", "F13-T19-P02-M002-B1", "S02"),
-    tsentry("042", "F14-T20-P02-M002-B1", "S02"),
-    tsentry("043", "F15-T21-P02-M002-B1", "S02"),
-    tsentry("044", "F14-T22-P02-M002-B1", "S02"),
-    tsentry("045", "F14-T23-P02-M002-B1", "S02"),
-    tsentry("046", "F09-T09-P02-M002-B1", "S03"),  # favorite
-    tsentry("047", "F09-T09-P02-M002-B1", "S04"),
-    tsentry("048", "F09-T09-P02-M002-B1", "S05"),
-    tsentry("049", "F09-T09-P02-M002-B1", "S06"),
-    tsentry("050", "F09-T24-P02-M002-B1", "S08"),
-    tsentry("051", "F10-T25-P02-M002-B1", "S08"),
-    tsentry("052", "F09-T24-P02-M008-B1", "S08"),
-    tsentry("053", "F10-T25-P02-M008-B1", "S08"),
-    tsentry("054", "F16-T16-P02-M008-B1", "S03"),  # = 038 but with F16=F09 with normalized gradients and model008 learning rate
-    tsentry("055", "F16-T09-P02-M008-B1", "S03"),  # = 046 but with F16=F09 with normalized gradients and model008 learning rate
-    tsentry("056", "F16-T24-P02-M008-B1", "S08"),  # = 052 but with F16=F09 with normalized gradients
-    tsentry("057", "F17-T25-P02-M008-B1", "S08"),  
-    tsentry("058", "F18-T26-P02-M008-B1", "S08"),  
+    tsentry("009", CL_F01_T01_M002_B1, strategy_S02),
+    tsentry("016", CL_F01_T05_M002_B1, strategy_S02),
+    tsentry("017", CL_F01_T06_M002_B1, strategy_S02),
+    tsentry("018", CL_F03_T01_M002_B1, strategy_S02),
+    tsentry("019", CL_F04_T01_M002_B1, strategy_S02),
+    tsentry("020", CL_F05_T06_M002_B1, strategy_S02),
+    tsentry("021", CL_F06_T06_M002_B1, strategy_S02),
+    tsentry("022", CL_F07_T06_M002_B1, strategy_S02),
+    tsentry("023", CL_F01_T07_M002_B1, strategy_S02),
+    tsentry("024", CL_F01_T08_M002_B1, strategy_S02),
+    tsentry("025", CL_F01_T09_M002_B1, strategy_S02),
+    tsentry("025b", CL_F01_T09_M002_B0, strategy_S02),
+    tsentry("025C", CL_F01_T08_M002_B0, strategy_S02),
+    tsentry("025D", CL_F01_T08_M002_B0, strategy_S02),
+    tsentry("025E", CL_F01_T08_M002_B0, strategy_S02),
+    tsentry("026", CL_F01_T10_M002_B1, strategy_S02),
+    tsentry("027", CL_F08_T12_M002_B1, strategy_S02),
+    tsentry("028", CL_F01_T01_M002_B0, strategy_S02),
+    tsentry("029", CL_F01_T01_M002_B0, strategy_S02),
+    tsentry("030", CL_F09_T09_M002_B0, strategy_S02),
+    tsentry("031", CL_F09_T09_M002_B1, strategy_S02),
+    tsentry("032", CL_F09_T09_M002_B1, strategy_S02),
+    tsentry("033", CL_F09_T01_M002_B1, strategy_S02),
+    tsentry("034", CL_F09_T07_M002_B1, strategy_S02),
+    tsentry("035", CL_F10_T14_M002_B1, strategy_S02),
+    tsentry("036", CL_F11_T15_M002_B1, strategy_S02),
+    tsentry("037", CL_F09_T09_M002_B1, strategy_S02),
+    tsentry("038", CL_F09_T16_M002_B1, strategy_S03),
+    tsentry("038b", CL_F09_T16_M002_B1, strategy_S03),
+    tsentry("039", CL_F12_T17_M002_B1, strategy_S02),
+    tsentry("040", CL_F12_T18_M002_B1, strategy_S02),
+    tsentry("041", CL_F13_T19_M002_B1, strategy_S02),
+    tsentry("042", CL_F14_T20_M002_B1, strategy_S02),
+    tsentry("043", CL_F15_T21_M002_B1, strategy_S02),
+    tsentry("044", CL_F14_T22_M002_B1, strategy_S02),
+    tsentry("045", CL_F14_T23_M002_B1, strategy_S02),
+    tsentry("046", CL_F09_T09_M002_B1, strategy_S03),  # favorite
+    tsentry("047", CL_F09_T09_M002_B1, strategy_S04),
+    tsentry("048", CL_F09_T09_M002_B1, strategy_S05),
+    tsentry("049", CL_F09_T09_M002_B1, strategy_S06),
+    tsentry("050", CL_F09_T24_M002_B1, strategy_S08),
+    tsentry("051", CL_F10_T25_M002_B1, strategy_S08),
+    tsentry("052", CL_F09_T24_M008_B1, strategy_S08),
+    tsentry("053", CL_F10_T25_M008_B1, strategy_S08),
+    tsentry("054", CL_F16_T16_M008_B1, strategy_S03),  # = 038 but with F16=F09 with normalized gradients and model008 learning rate
+    tsentry("055", CL_F16_T09_M008_B1, strategy_S03),  # = 046 but with F16=F09 with normalized gradients and model008 learning rate
+    tsentry("056", CL_F16_T24_M008_B1, strategy_S08),  # = 052 but with F16=F09 with normalized gradients
+    tsentry("057", CL_F17_T25_M008_B1, strategy_S08),
+    tsentry("058", CL_F18_T26_M008_B1, strategy_S08),
 
-    tsentry("059", "F19-T24-P02-M008-B1", "S08"),
-    tsentry("060", "F20-T25-P02-M008-B1", "S08"),
-    tsentry("061", "F21-T26-P02-M008-B1", "S08"),
+    tsentry("059", CL_F19_T24_M008_B1, strategy_S08),
+    tsentry("060", CL_F20_T25_M008_B1, strategy_S08),
+    tsentry("061", CL_F21_T26_M008_B1, strategy_S08),
 
-    tsentry("062", "F19-T24-P02-M011-B1", "S08"),  # modified 059 with SimpleChains based classifier speeding up training at same performance level
+    tsentry("062", CL_F19_T24_M011_B1, strategy_S08),  # modified 059 with SimpleChains based classifier speeding up training at same performance level
 
-    tsentry("065", "F19-T24-P02-M011-B1", "S09"),  # modified 062 concerning trading strategy parameters
-    tsentry("066", "F20-T25-P02-M011-B1", "S09"),  # modified 063 concerning trading strategy parameters
-    tsentry("067", "F21-T26-P02-M011-B1", "S09"),  # modified 064 concerning trading strategy parameters
-    tsentry("068", "F09-T09-P02-M011-B1", "S09"),  # modified 032 with model 011 SimpleChains and S09 strategy
-    tsentry("069", "F09-T09-P02-M011-B1", "S10"),  # modified 068 with S10 strategy
-    tsentry("071", "F22-T28-P02-M011-B1", "S09"),  # Trend07 targets using extremes regressions
-    tsentry("072", "F22-T09-P02-M011-B1", "S09"),  # F09 but with normalized gradients and additionalextremes regressions as features
-    tsentry("073", "F22-T28-P02-M011-B1", "S11"),  # == TS071 but S11 strategy with 24h commonwindow
+    tsentry("065", CL_F19_T24_M011_B1, strategy_S09),  # modified 062 concerning trading strategy parameters
+    tsentry("066", CL_F20_T25_M011_B1, strategy_S09),  # modified 063 concerning trading strategy parameters
+    tsentry("067", CL_F21_T26_M011_B1, strategy_S09),  # modified 064 concerning trading strategy parameters
+    tsentry("068", CL_F09_T09_M011_B1, strategy_S09),  # modified 032 with model 011 SimpleChains and S09 strategy
+    tsentry("069", CL_F09_T09_M011_B1, strategy_S10),  # modified 068 with S10 strategy
+    tsentry("071", CL_F22_T28_M011_B1, strategy_S09),  # Trend07 targets using extremes regressions
+    tsentry("072", CL_F22_T09_M011_B1, strategy_S09),  # F09 but with normalized gradients and additionalextremes regressions as features
+    tsentry("073", CL_F22_T28_M011_B1, strategy_S11),  # == TS071 but S11 strategy with 24h commonwindow
 
-    tsentry("101", "F09-T16-P02-M002-B1", "S03"),
-    tsentry("102", "F09-T16-P02-M002-B1", "S07"),
-    tsentry("103", "F09-T16-P02-M002-B1", "S08"),
+    tsentry("101", CL_F09_T16_M002_B1, strategy_S03),
+    tsentry("102", CL_F09_T16_M002_B1, strategy_S07),
+    tsentry("103", CL_F09_T16_M002_B1, strategy_S08),
 ])
 
 #endregion Registries
@@ -572,10 +860,10 @@ const TS_CONFIGS = Dict{String, NamedTuple}(cfg.configname => cfg for cfg in [
 boundstargetsconfig01(window) = Targets.Bounds01(window)
 
 "Bounds estimator for short term limits"
-boundsmk001config() = (configname="001", featconfig = boundsf6config01(5), targetconfig = boundstargetsconfig01(5), regressormodel=Classify.boundsregressor001, tradingstrategy=tradingstrategy02())
+boundsmk001config() = (configname="001", featconfig = boundsf6config01(5), targetconfig = boundstargetsconfig01(5), regressormodel=Classify.boundsregressor001, tradingstrategy=strategytemplate(StrategyPreset{:S02}()))
 
 "Bounds estimator for mid term limits"
-boundsmk002config() = (configname="002", featconfig = boundsf6config01(4*60), targetconfig = boundstargetsconfig01(4*60), regressormodel=Classify.boundsregressor001, tradingstrategy=tradingstrategy02())
+boundsmk002config() = (configname="002", featconfig = boundsf6config01(4*60), targetconfig = boundstargetsconfig01(4*60), regressormodel=Classify.boundsregressor001, tradingstrategy=strategytemplate(StrategyPreset{:S02}()))
 
 const BOUNDS_ESTIMATOR_CONFIGS = Dict{String, NamedTuple}(cfg.configname => cfg for cfg in [
     boundsmk001config(), boundsmk002config(),
@@ -618,7 +906,7 @@ modelconfig(modelid::AbstractString)::Function = _config_from_dict(MODEL_CONFIGS
 "Return the StrategyConfig template (without classifier) of the strategy id `strategyid`."
 strategytemplate(strategyid::AbstractString)::StrategyConfig = _config_from_dict(STRATEGY_CONFIGS, strategyid; label="strategy")()
 "Return the classifier config of the classifier base name `basename`."
-function classifierconfig(basename::AbstractString)::NamedTuple
+function classifierconfig(basename::AbstractString)::ClassifierConfig
     cfg = _config_from_dict(CLASSIFIER_CONFIGS, basename; label="classifier")
     checktargetpartition(targetconfig(cfg.targets), partitionconfig(cfg.partition).gapsize)
     return cfg
@@ -663,13 +951,13 @@ setshash(partitionid::AbstractString, daterangeid::AbstractString)::String = con
 coinsethash(coinsetid::AbstractString)::String = confighash(join(coinsetconfig(coinsetid).coins, ","))
 
 "Return the classifier labels in class index order of the classifier config `clcfg`."
-classifierlabels(clcfg::NamedTuple)::Vector{Targets.TradeLabel} = Targets.uniquelabels(targetconfig(clcfg.targets))
+classifierlabels(clcfg::AbstractClassifierConfig)::Vector{Targets.TradeLabel} = Targets.uniquelabels(targetconfig(clcfg.targets))
 
 "Return the classifier input feature columns of the classifier config `clcfg`."
-classifierfeaturecols(clcfg::NamedTuple)::Vector{String} = Features.requestedcolumns(featureconfig(clcfg.features))
+classifierfeaturecols(clcfg::AbstractClassifierConfig)::Vector{String} = Features.requestedcolumns(featureconfig(clcfg.features))
 
 "Return the expected classifier meta data (component ids and content hashes) that identifies the trained classifier."
-function classifiermeta(clcfg::NamedTuple; coinset::AbstractString, daterange::AbstractString)::Dict{String, String}
+function classifiermeta(clcfg::AbstractClassifierConfig; coinset::AbstractString, daterange::AbstractString)::Dict{String, String}
     checktargetpartition(targetconfig(clcfg.targets), partitionconfig(clcfg.partition).gapsize)
     return Dict(
         "name" => classifiername(clcfg; coinset=coinset, daterange=daterange),
@@ -697,7 +985,7 @@ tsclassifiername(tscfg::NamedTuple; coinset::AbstractString=defaultcoinset(), da
     classifiername(classifierconfig(tscfg.classifier); coinset=coinset, daterange=daterange)
 
 "Load the adapted classifier of a classifier config after asserting its meta data."
-function loadtrendclassifier(clcfg::NamedTuple; coinset::AbstractString=defaultcoinset(), daterange::AbstractString=defaultdaterange())::Classify.TrendClassifier001
+function loadtrendclassifier(clcfg::AbstractClassifierConfig; coinset::AbstractString=defaultcoinset(), daterange::AbstractString=defaultdaterange())::Classify.TrendClassifier001
     name = classifiername(clcfg; coinset=coinset, daterange=daterange)
     checkclassifiermeta(name, classifiermeta(clcfg; coinset=coinset, daterange=daterange))
     return Classify.loadclassifier(name; featconfig=featurefactory(clcfg.features))

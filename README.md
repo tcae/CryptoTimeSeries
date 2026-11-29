@@ -99,6 +99,17 @@ Bybit kline internal errors (10016) are retried up to four attempts, waiting
 failed responses are never interpreted as the end of available history.
 Run `julia --project=. scripts/supplement.jl --help` for help.
 
+### Configuration presets
+
+Feature, target, classifier and strategy presets are defined in
+[`TradingStrategy/src/tradingstrategyconfig.jl`](TradingStrategy/src/tradingstrategyconfig.jl).
+Register each feature or target factory immediately after its definition with
+`registerfeature!` or `registertarget!`; use a new ID when its configuration changes.
+Classifier definitions refer directly to registered feature, target and model functions,
+and strategy contexts refer to named strategy functions. Use editor hover or
+go-to-definition on those references to inspect their docstrings and implementations.
+The registered IDs remain the identities used for CLI selection and stored artifacts.
+
 ### Refresh shared stores
 
 Refresh features/targets and explicitly rebuild selected train/test/eval assignment stores
