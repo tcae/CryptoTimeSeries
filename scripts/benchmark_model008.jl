@@ -1,5 +1,5 @@
 using Dates, Random, Statistics, LinearAlgebra
-using CSV, DataFrames, JSON3, Flux
+using CSV, DataFrames, JSON, Flux
 using EnvConfig, TestOhlcv, Features, Targets, Classify, TradingStrategy
 
 """Build an in-memory, class-balanced source using the pipeline's exact index and label order."""
@@ -116,7 +116,7 @@ function benchmarkmodel008(; epochs::Int=10, trials::Int=3, batchsize::Int=64, s
             training_class_counts=vec(sum(source.Y; dims=2)),
             heldout_samples=Dict("$(coin)-$(settype)" => Classify.nsamples(data) for ((coin, settype), data) in heldout))
         open(joinpath(runfolder, "metadata.json"), "w") do io
-            JSON3.write(io, metadata)
+            write(io, JSON.json(metadata))
         end
         training = DataFrame()
         inference = DataFrame()

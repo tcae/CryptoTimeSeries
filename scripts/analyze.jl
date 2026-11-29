@@ -76,7 +76,7 @@ mutable struct AnalyzeState
 end
 const AS = AnalyzeState(nothing, DataFrame(), nothing, DataFrame(), 0)
 
-"Best-effort field access for both NamedTuple and JSON3.Object callback payloads (JSON3.Object does not reliably support `hasproperty`)."
+"Best-effort field access for both NamedTuple and Dash-deserialized JSON callback payloads (whose object type, currently JSON3.Object via Dash's internal JSON3 dependency, does not reliably support `hasproperty`)."
 function _cfgget(obj, key::Symbol, default=nothing)
     obj isa NamedTuple && return (key in keys(obj)) ? getfield(obj, key) : default
     try

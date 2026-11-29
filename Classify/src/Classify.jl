@@ -1169,6 +1169,7 @@ end
         - `gapsize` is the number of rows between partitions of different sets that are not included in any partition
         - `relativesubrangesize` is the minimum subrange size relative to `rowrange` of a consecutive range assigned to a setinterval
     - gaps will be removed from a subrange to avoid crosstalk bias between ranges
+    - subranges are assigned round-robin to the set names in alphabetically sorted order to make results deterministic
     - relativesubrangesize * length(rowrange) > 2 * gapsize
     - any relative setsize > 2 * relativesubrangesize
     - a mixture of ranges and individual indices in a vector can be unpacked into a index vector via `[ix for r in rr for ix in r]`
@@ -1185,7 +1186,8 @@ function setpartitions(rowrange, samplesets::Dict, gapsize, relativesubrangesize
     @assert max(collect(values(samplesets))...) > 2 * relativesubrangesize "max(collect(values(samplesets)=$(collect(values(samplesets))...))...)=$(max(collect(values(samplesets))...)) <= 2 * relativesubrangesize = $(2 * relativesubrangesize)"
     minrelsetsize = min(collect(values(samplesets))...)
     @assert minrelsetsize > 0.0
-    sn = [setname for setname in keys(samplesets)]
+    # sort set names to keep the round-robin assignment deterministic; Dict iteration order is unspecified and changes between Julia versions
+    sn = sort!([setname for setname in keys(samplesets)])
     snl = length(sn)
     ix = rowstart
     aix = 1

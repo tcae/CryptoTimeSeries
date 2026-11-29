@@ -1,6 +1,6 @@
 module KrakenSpot
 
-using Base64, DataFrames, Dates, Downloads, EnvConfig, HTTP, JSON3, Logging, SHA
+using Base64, DataFrames, Dates, Downloads, EnvConfig, HTTP, JSON, Logging, SHA
 	using XchAdapter
 	import XchAdapter: rawcache, exchangeid, symbolinfo, validsymbol, getklines, get24h, balances, positionsnapshot, accountsnapshot, emptyorders, openorders, order, cancelorder, createorder, amendorder, servertime, symboltoken, executionorderspec, marginlimits, marginpermitted, marketdataheartbeats, marketdataheartbeat, wsorderssnapshot, wsordersheartbeat, wsbalancessnapshot, wsbalancesheartbeat, ws_orders, ws_balances, accountcapacity, closeorder, upsertcloseorder!, upsertopenorder!, directsequence!, wsclosedkline
 import XchAdapter: normalize_order_status
@@ -27,7 +27,7 @@ const EXECUTION_CONFIG_PATH = joinpath(@__DIR__, "..", "data", "execution_config
 "Load the Kraken Spot execution configuration for side-specific order limits and instruments."
 function executionconfig()
 	isfile(EXECUTION_CONFIG_PATH) || error("missing KrakenSpot execution config: $(EXECUTION_CONFIG_PATH)")
-	return JSON3.read(read(EXECUTION_CONFIG_PATH, String))
+	return JSON.parsefile(EXECUTION_CONFIG_PATH; dicttype=Dict{String, Any})
 end
 
 function _executionconfigside(configside::Union{Nothing, Symbol}, orderside::AbstractString)::Symbol
@@ -632,7 +632,7 @@ function _downloadsrequest(method::AbstractString, url::AbstractString; headers=
 				Downloads.request(String(url); method=method_upper, headers=headers, timeout=90.0, input=IOBuffer(String(body)), output=responseio)
 			end
 			seekstart(responseio)
-			return JSON3.read(String(take!(responseio)), Dict)
+			return JSON.parse(String(take!(responseio)); dicttype=Dict{String, Any})
 		catch err
 			attempts -= 1
 			msg = lowercase(sprint(showerror, err))
@@ -1108,7 +1108,7 @@ function HttpPublicRequest(bc::KrakenSpotCache, method::AbstractString, endPoint
 	end
 	body = try
 		response = HTTP.request(method, url; retries=5, retry=true, readtimeout=60)
-		JSON3.read(String(response.body), Dict)
+		JSON.parse(String(response.body); dicttype=Dict{String, Any})
 	catch err
 		if _httpmemorycompaterror(err)
 			(verbosity >= 3) && @warn "HTTP.request compatibility fallback to Downloads.request" method url info
@@ -1160,7 +1160,7 @@ function HttpPrivateRequest(bc::KrakenSpotCache, method::AbstractString, endPoin
 		)
 		body = try
 			response = HTTP.request("POST", bc.apirest * endPoint, headers, postdata; retries=0, retry_non_idempotent=false, readtimeout=60)
-			JSON3.read(String(response.body), Dict)
+			JSON.parse(String(response.body); dicttype=Dict{String, Any})
 		catch err
 			if _httpmemorycompaterror(err)
 				(verbosity >= 3) && @warn "HTTP.request compatibility fallback to Downloads.request" method="POST" endpoint=endPoint info
@@ -2360,12 +2360,12 @@ function ws_ticker(bc::KrakenSpotCache, symbol::String)
 			WebSockets.open(KRAKEN_WS_PUBLIC) do ws
 				wsok = true
 				subscribe = Dict("method" => "subscribe", "params" => Dict("channel" => "ticker", "symbol" => [wssymbol]))
-				WebSockets.send(ws, JSON3.write(subscribe))
+				WebSockets.send(ws, JSON.json(subscribe))
 
 				while isopen(ws) && isopen(channel)
 					msgraw = WebSockets.receive(ws)
 					!(msgraw isa String) && continue
-					msg = JSON3.read(msgraw, Dict)
+					msg = JSON.parse(msgraw; dicttype=Dict{String, Any})
 					if get(msg, "channel", "") == "ticker"
 						payload = _firstwsdata(get(msg, "data", Any[]))
 						if payload isa AbstractDict
@@ -2446,11 +2446,11 @@ function ws_kline(bc::KrakenSpotCache, symbol::String, interval::String="1m")
 			)
 			WebSockets.open(KRAKEN_WS_PUBLIC) do ws
 				wsok = true
-				WebSockets.send(ws, JSON3.write(subscribe))
+				WebSockets.send(ws, JSON.json(subscribe))
 				while isopen(ws) && isopen(channel)
 					msgraw = WebSockets.receive(ws)
 					!(msgraw isa String) && continue
-					msg = JSON3.read(msgraw, Dict)
+					msg = JSON.parse(msgraw; dicttype=Dict{String, Any})
 					if get(msg, "channel", "") == "ohlc"
 						payload = _firstwsdata(get(msg, "data", Any[]))
 						if payload isa AbstractDict
@@ -2590,13 +2590,13 @@ function _run_private_ws_worker!(bc::KrakenSpotCache, order_channel::Channel{Dic
 			WebSockets.open(KRAKEN_WS_PRIVATE) do ws
 				connection_started = Dates.now(Dates.UTC)
 				orders_active = false
-				WebSockets.send(ws, JSON3.write(Dict("method" => "subscribe", "params" => Dict("channel" => "executions", "token" => token))))
+				WebSockets.send(ws, JSON.json(Dict("method" => "subscribe", "params" => Dict("channel" => "executions", "token" => token))))
 				while isopen(ws) && (isopen(order_channel) || isopen(balance_channel))
 					msgraw = WebSockets.receive(ws)
 					msgtxt = _wsraw2text(msgraw)
 					isnothing(msgtxt) && continue
 					msg = try
-						JSON3.read(msgtxt, Dict)
+						JSON.parse(msgtxt; dicttype=Dict{String, Any})
 					catch
 						continue
 					end

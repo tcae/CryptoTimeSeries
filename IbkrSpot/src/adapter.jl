@@ -27,7 +27,7 @@ const MARKET_SCAN_CONFIG_PATH = joinpath(@__DIR__, "..", "data", "market_scan_co
 """Load and validate the configured whitelist and daily USD-volume threshold."""
 function _market_scan_config()
     isfile(MARKET_SCAN_CONFIG_PATH) || error("missing IbkrSpot market scan config: $(MARKET_SCAN_CONFIG_PATH)")
-    config = JSON3.read(read(MARKET_SCAN_CONFIG_PATH, String))
+    config = JSON.parsefile(MARKET_SCAN_CONFIG_PATH; dicttype=Dict{String, Any})
     haskey(config, "universe") || error("missing IbkrSpot market scan universe section")
     universe = config["universe"]
     get(universe, "mode", "") == "whitelist" || error("IbkrSpot market scan universe mode must be whitelist")

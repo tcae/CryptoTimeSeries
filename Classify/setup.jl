@@ -8,7 +8,6 @@ println("load path: $LOAD_PATH   depot path: $DEPOT_PATH")
 # Pkg.upgrade_manifest()
 Pkg.add([
     "Test",
-    "JSON3",
     "DataFrames", "Tables",
     "CSV",
     "CategoricalArrays", "CategoricalDistributions", "Distributions",

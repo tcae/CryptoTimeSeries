@@ -1,6 +1,6 @@
 module Bybit
 
-using HTTP, SHA, JSON3, Dates, Printf, Logging, DataFrames, InlineStrings, Format, Downloads
+using HTTP, SHA, JSON, Dates, Printf, Logging, DataFrames, InlineStrings, Format, Downloads
 using EnvConfig
 using Ohlcv
 using TestOhlcv
@@ -27,7 +27,7 @@ const EXECUTION_CONFIG_PATH = joinpath(@__DIR__, "..", "data", "execution_config
 "Load the Bybit-side execution configuration for side-specific order limits and instruments."
 function executionconfig()
     isfile(EXECUTION_CONFIG_PATH) || error("missing Bybit execution config: $(EXECUTION_CONFIG_PATH)")
-    return JSON3.read(read(EXECUTION_CONFIG_PATH, String))
+    return JSON.parsefile(EXECUTION_CONFIG_PATH; dicttype=Dict{String, Any})
 end
 
 function _executionconfigside(configside::Union{Nothing, Symbol}, orderside::AbstractString)::Symbol
@@ -400,7 +400,7 @@ function _dict2paramsget(dict::Union{Dict, Nothing})
     end
 end
 
-_dict2paramspost(dict::Union{Dict, Nothing}) = isnothing(dict) ? "" : JSON3.write(dict)
+_dict2paramspost(dict::Union{Dict, Nothing}) = isnothing(dict) ? "" : JSON.json(dict)
 
 function timestamp()
     Int64(floor(Dates.datetime2unix(Dates.now(Dates.UTC)) * 1000))
@@ -505,7 +505,7 @@ function HttpPrivateRequest(bc::BybitCache, method, endPoint, params, info)
                     #TODO check ratelimit overrun
                     _checkresponse(response)
                     body = String(response.body)
-                    body = JSON3.read(body, Dict)
+                    body = JSON.parse(body; dicttype=Dict{String, Any})
                     body = _dictstring2values!(body)
                     if occursin("Too many visits!", body["retMsg"])
                         @warn "Too many visits! - waiting 5 seconds"
@@ -573,7 +573,7 @@ function _httppublicresponse(bc::BybitCache, method, endPoint, params::Union{Dic
     text = String(take!(io))
     headers = Dict(lowercase(name) => value for (name, value) in response.headers)
     response.status == 200 || error("Bybit HTTP status=$(response.status) url=$url response=$(first(text, 500))")
-    body = _dictstring2values!(JSON3.read(text, Dict))
+    body = _dictstring2values!(JSON.parse(text; dicttype=Dict{String, Any}))
     if body["retCode"] != 0
         @warn "HttpPublicRequest $method, url=$url, payload=$payload, response=$body, limit=$(get(headers, "x-bapi-limit", "")), limitstatus=$(get(headers, "x-bapi-limit-status", "")), limitreset=$(get(headers, "x-bapi-limit-reset-timestamp", ""))"
     end
@@ -620,7 +620,7 @@ function HttpPrivateRequest(method, endPoint, params, info, public_key=EnvConfig
             requestcount += 1
             _checkresponse(response)
             body = String(response.body)
-            body = JSON3.read(body, Dict)
+            body = JSON.parse(body; dicttype=Dict{String, Any})
             body = _dictstring2values!(body)
             if body["retCode"] != 0
                 @warn "HttpPrivateRequest $info #$requestcount $method return code == $(body["retCode"]) \nurl=$url \nheaders=$headers \npayload=$payload \nresponse=$body"
@@ -668,7 +668,7 @@ function HttpPublicRequest(method, endPoint, params::Union{Dict, Nothing}, info)
         end
         _checkresponse(response)
         body = String(response.body)
-        body = JSON3.read(body, Dict)
+        body = JSON.parse(body; dicttype=Dict{String, Any})
         body = _dictstring2values!(body)
         # println("conv: $body")
         if body["retCode"] != 0
@@ -684,7 +684,7 @@ end
 
 # function HTTP response 2 JSON
 function _r2j(response)
-    JSON3.read(String(response), Dict)
+    JSON.parse(String(response); dicttype=Dict{String, Any})
 end
 
 function _dictstring2values!(bybitdict::T) where T <: AbstractDict

@@ -54,7 +54,9 @@ registerfeature!(id::String, factory::Function) = _registerfactory!(FEATURE_CONF
 registertarget!(id::String, factory::Function) = _registerfactory!(TARGET_CONFIGS, id, factory; label="targets")
 
 "Return the mnemonic embedded in a strategy preset type."
-strategyid(::StrategyPreset{Id})::String where {Id} = string(Id)
+function strategyid(::StrategyPreset{Id})::String where {Id}
+    return string(Id)
+end
 
 "Register a strategy factory under its preset mnemonic, rejecting duplicate definitions."
 function registerstrategy!(factory::Function, preset::StrategyPreset)
@@ -865,10 +867,6 @@ boundsmk001config() = (configname="001", featconfig = boundsf6config01(5), targe
 "Bounds estimator for mid term limits"
 boundsmk002config() = (configname="002", featconfig = boundsf6config01(4*60), targetconfig = boundstargetsconfig01(4*60), regressormodel=Classify.boundsregressor001, tradingstrategy=strategytemplate(StrategyPreset{:S02}()))
 
-const BOUNDS_ESTIMATOR_CONFIGS = Dict{String, NamedTuple}(cfg.configname => cfg for cfg in [
-    boundsmk001config(), boundsmk002config(),
-])
-
 #endregion BoundsConfig
 
 #region Accessors
@@ -925,6 +923,11 @@ function checktargetpartition(target::Targets.AbstractTargets, gapminutes::Integ
 end
 "Return the trading strategy context `(configname, classifier, strategy)` for `ref`."
 tsconfig(ref::AbstractString)::NamedTuple = _config_from_dict(TS_CONFIGS, ref; label="trading strategy", prefixes=("tradingstrategy", "ts", "mk"))
+
+# constructed here because the bounds factories require strategytemplate(::AbstractString) defined above
+const BOUNDS_ESTIMATOR_CONFIGS = Dict{String, NamedTuple}(cfg.configname => cfg for cfg in [
+    boundsmk001config(), boundsmk002config(),
+])
 boundsestimatorconfig(ref::AbstractString) = _config_from_dict(BOUNDS_ESTIMATOR_CONFIGS, ref; label="bounds", prefixes=("boundsestimator", "boundsmk", "bounds", "mk"))
 
 "Coin set id used by default: test mode trains and evaluates on the artificial test coins."

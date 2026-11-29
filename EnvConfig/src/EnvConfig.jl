@@ -9,7 +9,7 @@ Provides
 """
 module EnvConfig
 using Logging, Dates, Pkg
-import JSON3, JDF, Arrow, DataFrames, CategoricalArrays
+import JSON, JDF, Arrow, DataFrames, CategoricalArrays
 export test, production, training, now, timestr, AbstractConfiguration, configuration, configurationid, readconfigurations!, tablepath, tableexists, dfformat, setdfformat!, coinspath, setcoinspath!, coinfolderpath, coinfile, setdebugpath, tradingfolder, pairquote, setpairquote!, neuralnetspath, neuralnetfile
 
 """
@@ -190,7 +190,7 @@ struct Authentication
             filename = normpath(joinpath(authpath, "authtest.json"))
         end
         authroot = open(filename, "r") do f
-            JSON3.read(read(f, String), Dict)
+            JSON.parse(read(f, String); dicttype=Dict{String, Any})
         end
         entries, default_exchange = _authentries(authroot)
         @assert length(entries) > 0 "no valid auth entries found in $filename"
@@ -394,7 +394,7 @@ Returns list of authentication tuple names found in the active auth file.
 function authenticationnames()::Vector{String}
     filename = configmode != test ? normpath(joinpath(authpath, "auth.json")) : normpath(joinpath(authpath, "authtest.json"))
     authroot = open(filename, "r") do f
-        JSON3.read(read(f, String), Dict)
+        JSON.parse(read(f, String); dicttype=Dict{String, Any})
     end
     entries, _ = _authentries(authroot)
     return [String(entry["name"]) for entry in entries]

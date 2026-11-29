@@ -96,9 +96,10 @@
 			"julia": true,
 			"python": true
 		},
-		"chat.agent.sandbox.fileSystem.userConfiguredPaths": {
-			"readwritePaths": ["/Users/torsten/crypto"]
-		}
+		"accessibility.verbosity.screenshotTool": false,
+		// "chat.agent.sandbox.fileSystem.userConfiguredPaths": {
+
+		// }
 	},
 	"launch": {
 		"version": "0.2.0",

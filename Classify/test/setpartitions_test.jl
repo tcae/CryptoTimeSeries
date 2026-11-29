@@ -61,9 +61,10 @@ psets, rp = rps(1:18)
 Classify.verbosity = 1
 
 res = Classify.setpartitions(1:49, Dict("base"=>1/3, "combi"=>1/3, "test"=>1/6, "eval"=>1/6), 1, 3/50)
+# subranges are assigned round-robin in alphabetically sorted set name order: base, combi, eval, test
 @test res["base"] == [1:5, 19:23, 37:41]
-@test res["test"] == [7:8, 25:26, 43:44]
-@test res["combi"] == [10:14, 28:32, 46:49]
-@test res["eval"] == [16:17, 34:35]
+@test res["combi"] == [7:11, 25:29, 43:47]
+@test res["eval"] == [13:14, 31:32, 49:49]
+@test res["test"] == [16:17, 34:35]
 
 end;

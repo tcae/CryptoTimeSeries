@@ -1,6 +1,6 @@
 using IbkrSpot, Test, Dates
 using XchAdapter
-using JSON3
+using JSON
 
 # Offline tests: no TWS connection required.
 
@@ -114,12 +114,12 @@ end
             "minimum_daily_usd_volume" => 20_000_000.0,
         )
         open(configpath, "w") do io
-            JSON3.pretty(io, fixture)
+            write(io, JSON.json(fixture, 4))
         end
 
         imported = IbkrSpot.addwatchlists!(["Watchlist USD"]; watchlist_directory=directory, config_path=configpath)
         @test imported == (added=1, duplicates=1, quote_conflicts=1, skipped_nonstocks=1)
-        config = JSON3.read(read(configpath, String))
+        config = JSON.parsefile(configpath; dicttype=Dict{String, Any})
         symbols = config["universe"]["symbols"]
         tsla = only(filter(entry -> entry["base_symbol"] == "TSLA", symbols))
         @test tsla["quote_currency"] == "USD"

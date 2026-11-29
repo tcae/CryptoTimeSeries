@@ -45,7 +45,7 @@ end
 const _BOOTSTRAP_PROJECT = _bootstrapproject(ARGS)
 Pkg.activate(_BOOTSTRAP_PROJECT, io=devnull)
 
-using Dates, HTTP, JSON3
+using Dates, HTTP, JSON
 
 const _BOOTSTRAP_XCH = lowercase(strip(_argvalue(ARGS, "xch", "both")))
 if _BOOTSTRAP_XCH in ("krakenspot", "both")
@@ -172,7 +172,7 @@ function _wsopen(stack::Symbol, wsmod, url::String, handler::Function)
                 handler(ws)
             end
         catch err
-            _logline("ws open failed stack=$(stackname) url=$(url) info=$(JSON3.write(_failureinfo(err)))")
+            _logline("ws open failed stack=$(stackname) url=$(url) info=$(JSON.json(_failureinfo(err)))")
             rethrow()
         end
     elseif stack == :websockets
@@ -181,7 +181,7 @@ function _wsopen(stack::Symbol, wsmod, url::String, handler::Function)
                 handler(ws)
             end
         catch err
-            _logline("ws open failed stack=$(stackname) url=$(url) info=$(JSON3.write(_failureinfo(err)))")
+            _logline("ws open failed stack=$(stackname) url=$(url) info=$(JSON.json(_failureinfo(err)))")
             rethrow()
         end
     end
@@ -225,7 +225,7 @@ function _throwonwserror(msgraw)
     isnothing(msgtxt) && return nothing
 
     parsed = try
-        JSON3.read(msgtxt, Dict)
+        JSON.parse(msgtxt; dicttype=Dict{String, Any})
     catch
         return nothing
     end
@@ -246,10 +246,10 @@ function _readframes!(stack::Symbol, wsmod, ws, nmessages::Int)
         try
             msgraw = _wsreceive(stack, wsmod, ws)
             info = _previewpayload(msgraw)
-            _logline("recv[$(i)] $(JSON3.write(info))")
+            _logline("recv[$(i)] $(JSON.json(info))")
             _throwonwserror(msgraw)
         catch err
-            _logline("recv[$(i)] failed info=$(JSON3.write(_failureinfo(err)))")
+            _logline("recv[$(i)] failed info=$(JSON.json(_failureinfo(err)))")
             rethrow()
         end
     end
@@ -275,14 +275,14 @@ function _krakenfutureschallenge!(stack::Symbol, wsmod, ws)::String
         challraw = try
             _wsreceive(stack, wsmod, ws)
         catch err
-            _logline("KrakenFutures challenge receive failed info=$(JSON3.write(_failureinfo(err)))")
+            _logline("KrakenFutures challenge receive failed info=$(JSON.json(_failureinfo(err)))")
             rethrow()
         end
         challinfo = _previewpayload(challraw)
-        _logline("KrakenFutures challenge recv[$(i)] $(JSON3.write(challinfo))")
+        _logline("KrakenFutures challenge recv[$(i)] $(JSON.json(challinfo))")
 
         challtxt = challraw isa String ? challraw : String(Vector{UInt8}(challraw))
-        challmsg = JSON3.read(challtxt, Dict)
+        challmsg = JSON.parse(challtxt; dicttype=Dict{String, Any})
         if haskey(challmsg, "message")
             return String(challmsg["message"])
         end
@@ -322,7 +322,7 @@ function _probe_krakenspot_channel(stack::Symbol, channel::String, nmessages::In
     _logline("KrakenSpot stack=$(stack) channel=$(channel) opening $(KrakenSpot.KRAKEN_WS_PRIVATE)")
 
     _probeprivate(stack, wsmod, KrakenSpot.KRAKEN_WS_PRIVATE, ws -> begin
-        _wssend(stack, wsmod, ws, JSON3.write(subscribe))
+        _wssend(stack, wsmod, ws, JSON.json(subscribe))
         _logline("KrakenSpot subscribe sent for channel=$(channel)")
     end, ws -> nothing, nmessages)
     return nothing
@@ -339,11 +339,11 @@ function _probe_krakenfutures_feed(stack::Symbol, feed::String, nmessages::Int)
 
     _probeprivate(stack, wsmod, KrakenFutures.KRAKEN_FUTURES_WS_PRIVATE, ws -> begin
         challreq = Dict("event" => "challenge", "api_key" => bc.publickey)
-        _wssend(stack, wsmod, ws, JSON3.write(challreq))
+        _wssend(stack, wsmod, ws, JSON.json(challreq))
         _logline("KrakenFutures challenge request sent")
         challenge = _krakenfutureschallenge!(stack, wsmod, ws)
         subscribe = Dict("event" => "subscribe", "feed" => feed, "api_key" => bc.publickey, "original_challenge" => challenge, "signed_challenge" => KrakenFutures._wssignedchallenge(bc.secretkey, challenge))
-        _wssend(stack, wsmod, ws, JSON3.write(subscribe))
+        _wssend(stack, wsmod, ws, JSON.json(subscribe))
         _logline("KrakenFutures subscribe sent for feed=$(feed)")
     end, ws -> nothing, nmessages)
     return nothing

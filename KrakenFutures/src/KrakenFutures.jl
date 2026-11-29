@@ -1,6 +1,6 @@
 module KrakenFutures
 
-using Base64, DataFrames, Dates, Downloads, EnvConfig, HTTP, JSON3, Logging, SHA
+using Base64, DataFrames, Dates, Downloads, EnvConfig, HTTP, JSON, Logging, SHA
 	using XchAdapter
 	import XchAdapter: rawcache, exchangeid, symbolinfo, validsymbol, getklines, get24h, balances, positionsnapshot, accountsnapshot, emptyorders, openorders, order, cancelorder, createorder, amendorder, servertime, symboltoken, executionorderspec, marginlimits, marginpermitted, marketdataheartbeats, marketdataheartbeat, wsorderssnapshot, wsordersheartbeat, wsbalancessnapshot, wsbalancesheartbeat, ws_orders, ws_balances, accountcapacity, closeorder, upsertcloseorder!, upsertopenorder!, directsequence!, wsclosedkline
 import XchAdapter: normalize_order_status
@@ -23,7 +23,7 @@ const EXECUTION_CONFIG_PATH = joinpath(@__DIR__, "..", "data", "execution_config
 "Load the Kraken Futures execution configuration for side-specific order limits and instruments."
 function executionconfig()
 	isfile(EXECUTION_CONFIG_PATH) || error("missing KrakenFutures execution config: $(EXECUTION_CONFIG_PATH)")
-	return JSON3.read(read(EXECUTION_CONFIG_PATH, String))
+	return JSON.parsefile(EXECUTION_CONFIG_PATH; dicttype=Dict{String, Any})
 end
 
 function _executionconfigside(configside::Union{Nothing, Symbol}, orderside::AbstractString)::Symbol
@@ -364,7 +364,7 @@ function _restore_nonce_floor!(bc)
 	path = _nonce_state_file(bc.publickey)
 	isfile(path) || return nothing
 	try
-		payload = JSON3.read(read(path, String), Dict{String, Any})
+		payload = JSON.parsefile(path; dicttype=Dict{String, Any})
 		stored = Int(get(payload, "last_nonce", 0))
 		now_ms = _nonce_ms_base()
 		now_ns = Int(round(Dates.datetime2unix(Dates.now(Dates.UTC)) * 1_000_000_000))
@@ -403,7 +403,7 @@ function _persist_nonce_floor!(bc, nonce::Int)
 	tmppath = string(path, ".tmp")
 	try
 		open(tmppath, "w") do io
-			write(io, JSON3.write(Dict("last_nonce" => nonce, "updated_at_utc" => string(Dates.now(Dates.UTC)))))
+			write(io, JSON.json(Dict("last_nonce" => nonce, "updated_at_utc" => string(Dates.now(Dates.UTC)))))
 		end
 		mv(tmppath, path; force=true)
 	catch err
@@ -772,7 +772,7 @@ function _downloadsrequest(method::AbstractString, url::AbstractString; headers=
 				Downloads.request(String(url); method=method_upper, headers=headers, timeout=90.0, input=IOBuffer(String(body)), output=responseio)
 			end
 			seekstart(responseio)
-			return JSON3.read(String(take!(responseio)), Dict)
+			return JSON.parse(String(take!(responseio)); dicttype=Dict{String, Any})
 		catch err
 			attempts -= 1
 			msg = lowercase(sprint(showerror, err))
@@ -1213,7 +1213,7 @@ function HttpPublicRequest(bc::KrakenFuturesCache, method::AbstractString, endPo
 	end
 	body = try
 		response = HTTP.request(method, url; retries=5, retry=true, readtimeout=60)
-		JSON3.read(String(response.body), Dict)
+		JSON.parse(String(response.body); dicttype=Dict{String, Any})
 	catch err
 		if _httpmemorycompaterror(err)
 			(verbosity >= 3) && @warn "HTTP.request compatibility fallback to Downloads.request" method url info
@@ -1286,7 +1286,7 @@ function HttpPrivateRequest(bc::KrakenFuturesCache, method::AbstractString, endP
 				# Keep retries at this layer disabled so nonce changes between attempts.
 				# The surrounding attempts loop already handles retries with fresh nonce values.
 				response = HTTP.request("GET", url, headers; retries=0, readtimeout=60)
-				JSON3.read(String(response.body), Dict)
+				JSON.parse(String(response.body); dicttype=Dict{String, Any})
 			else
 				# Use Downloads for private POST to keep request behavior aligned with the
 				# validated external curl/Downloads probes for Kraken Futures auth.
@@ -2628,11 +2628,11 @@ function ws_ticker(bc::KrakenFuturesCache, symbol::String)
 			subscribe = Dict("event" => "subscribe", "feed" => "ticker", "product_ids" => [wssymbol])
 			WebSockets.open(KRAKEN_FUTURES_WS_PUBLIC) do ws
 				wsok = true
-				WebSockets.send(ws, JSON3.write(subscribe))
+				WebSockets.send(ws, JSON.json(subscribe))
 				while isopen(ws) && isopen(channel)
 					msgraw = WebSockets.receive(ws)
 					!(msgraw isa String) && continue
-					msg = JSON3.read(msgraw, Dict)
+					msg = JSON.parse(msgraw; dicttype=Dict{String, Any})
 					if get(msg, "feed", "") == "ticker"
 						p = Dict(msg)
 						wskey = String(_tryget(p, ["product_id", "symbol"], wssymbol))
@@ -2703,11 +2703,11 @@ function ws_kline(bc::KrakenFuturesCache, symbol::String, interval::String="1m")
 			subscribe = Dict("event" => "subscribe", "feed" => "candles", "product_ids" => [wssymbol], "interval" => _interval2minutes[interval])
 			WebSockets.open(KRAKEN_FUTURES_WS_PUBLIC) do ws
 				wsok = true
-				WebSockets.send(ws, JSON3.write(subscribe))
+				WebSockets.send(ws, JSON.json(subscribe))
 				while isopen(ws) && isopen(channel)
 					msgraw = WebSockets.receive(ws)
 					!(msgraw isa String) && continue
-					msg = JSON3.read(msgraw, Dict)
+					msg = JSON.parse(msgraw; dicttype=Dict{String, Any})
 					if get(msg, "feed", "") == "candles"
 						p = Dict(msg)
 						wskey = String(_tryget(p, ["product_id", "symbol"], wssymbol))
@@ -2844,17 +2844,17 @@ function _run_private_ws_worker!(bc::KrakenFuturesCache, order_channel::Channel{
 			WebSockets.open(KRAKEN_FUTURES_WS_PRIVATE) do ws
 				connection_started = Dates.now(Dates.UTC)
 				orders_active = false
-				WebSockets.send(ws, JSON3.write(Dict("event" => "challenge", "api_key" => bc.publickey)))
+				WebSockets.send(ws, JSON.json(Dict("event" => "challenge", "api_key" => bc.publickey)))
 				challraw = WebSockets.receive(ws)
 				challtxt = _wsraw2text(challraw)
 				challenge = nothing
 				if !isnothing(challtxt)
-					chall = JSON3.read(challtxt, Dict)
+					chall = JSON.parse(challtxt; dicttype=Dict{String, Any})
 					challenge = haskey(chall, "message") ? String(chall["message"]) : nothing
 				end
 				isnothing(challenge) && throw(ErrorException("missing websocket challenge"))
 
-				WebSockets.send(ws, JSON3.write(Dict(
+				WebSockets.send(ws, JSON.json(Dict(
 					"event" => "subscribe",
 					"feed" => "open_orders",
 					"api_key" => bc.publickey,
@@ -2867,7 +2867,7 @@ function _run_private_ws_worker!(bc::KrakenFuturesCache, order_channel::Channel{
 					msgtxt = _wsraw2text(msgraw)
 					isnothing(msgtxt) && continue
 					msg = try
-						JSON3.read(msgtxt, Dict)
+						JSON.parse(msgtxt; dicttype=Dict{String, Any})
 					catch
 						continue
 					end

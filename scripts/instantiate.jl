@@ -21,10 +21,17 @@ println("load path: $LOAD_PATH   depot path: $DEPOT_PATH")
 mypackages = ["EnvConfig", "Ohlcv", "TestOhlcv", "Features", "XchAdapter", "Targets", "Bybit", "IbkrSpot", "KrakenSpot", "KrakenFutures", "Xch", "Classify", "TSM", "TradingStrategy", "Trade"]
 rootpath = "."
 
-# Develop all packages first without resolving individually
+# Per package (in layer order): resolve and instantiate its own environment so that
+# per-package manifests pick up dependency changes of lower-layer workspace packages,
+# then develop it into the main environment.
 for mypackage in mypackages
     folderpath = joinpath(rootpath, mypackage)
+    println("resolving and instantiating package environment $folderpath")
+    Pkg.activate(folderpath)
+    Pkg.resolve()
+    Pkg.instantiate()
     println("developing $folderpath")
+    Pkg.activate(rootpath)
     Pkg.develop(path=folderpath)
 end
 

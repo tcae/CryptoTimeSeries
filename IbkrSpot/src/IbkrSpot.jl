@@ -8,7 +8,7 @@ layer that turns the asynchronous callback model into the synchronous adapter co
 """
 module IbkrSpot
 
-using CSV, DataFrames, Dates, EnvConfig, JSON3, Logging, Sockets, TimeZones
+using CSV, DataFrames, Dates, EnvConfig, JSON, Logging, Sockets, TimeZones
 using XchAdapter
 import XchAdapter: rawcache, exchangeid, symbolinfo, validsymbol, getklines, get24h, balances, positionsnapshot, accountsnapshot, emptyorders, openorders, order, cancelorder, createorder, amendorder, servertime, symboltoken, executionorderspec, marginlimits, marginpermitted, marketdataheartbeats, marketdataheartbeat, wsorderssnapshot, wsordersheartbeat, wsbalancessnapshot, wsbalancesheartbeat, ws_orders, ws_balances, accountcapacity, closeorder, upsertcloseorder!, upsertopenorder!, directsequence!, wsclosedkline, preparetradingpairs!
 import XchAdapter: normalize_order_status
@@ -28,7 +28,7 @@ const EXECUTION_CONFIG_PATH = joinpath(@__DIR__, "..", "data", "execution_config
 "Load the IBKR execution configuration for connection settings and side-specific order limits."
 function executionconfig()
     isfile(EXECUTION_CONFIG_PATH) || error("missing IbkrSpot execution config: $(EXECUTION_CONFIG_PATH)")
-    return JSON3.read(read(EXECUTION_CONFIG_PATH, String))
+    return JSON.parsefile(EXECUTION_CONFIG_PATH; dicttype=Dict{String, Any})
 end
 
 "Return side-specific execution config owned by the IbkrSpot adapter."

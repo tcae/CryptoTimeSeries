@@ -60,7 +60,7 @@ function addwatchlists!(
     end
 
     isfile(config_path) || error("missing IbkrSpot market scan config: $(config_path)")
-    current = JSON3.read(read(config_path, String))
+    current = JSON.parsefile(config_path; dicttype=Dict{String, Any})
     haskey(current, "universe") || error("missing IbkrSpot market scan universe section")
     universe = current["universe"]
     get(universe, "mode", "") == "whitelist" || error("IbkrSpot market scan universe mode must be whitelist")
@@ -122,7 +122,7 @@ function _write_market_scan_symbols!(config_path::AbstractString, current, symbo
     temporary_path = string(config_path, ".tmp")
     try
         open(temporary_path, "w") do io
-            JSON3.pretty(io, updated)
+            write(io, JSON.json(updated, 4))
             write(io, '\n')
         end
         mv(temporary_path, config_path; force=true)
@@ -158,7 +158,7 @@ function refresh_primary_exchanges!(; port::Union{Nothing, Int}=nothing, clienti
         disconnect!(cache)
     end
 
-    current = JSON3.read(read(MARKET_SCAN_CONFIG_PATH, String))
+    current = JSON.parsefile(MARKET_SCAN_CONFIG_PATH; dicttype=Dict{String, Any})
     symbols = Dict{String, Any}[]
     updated_count = 0
     for entry in current["universe"]["symbols"]
