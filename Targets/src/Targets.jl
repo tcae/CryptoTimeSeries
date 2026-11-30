@@ -2011,6 +2011,7 @@ function supplement!(trd::Trend05)
 end
 
 include("trend07.jl")
+include("trend07calibration.jl")
 
 uniquelabels(::Trend05) = [longopen, longhold, shortopen, shorthold, allclose]
 firstrowix(trd::Union{Trend05, Trend07})::Int = isnothing(trd.df) ? 1 : (nrow(trd.df) > 0 ? firstindex(trd.df[!, :label]) : 1)

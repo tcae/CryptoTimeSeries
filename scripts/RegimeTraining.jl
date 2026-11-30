@@ -140,6 +140,10 @@ function helptext()::String
 
     Training outputs eval threshold curves without using test for selection.
     Curve columns: precision/PPV, recall, NPV (= TN / (TN + FN)), all versus coverage.
+    Trend07 targets registered with calibration=true (for example T28) additionally write
+    confirmation-margin and recognition-delay artifacts (confirmation-*.arrow,
+    recognition-*.arrow and calibration-report.txt) into the model folder after
+    train/predict/evaluate; the flag never affects labels, stores or identities.
     Run test only after choosing a fixed threshold from eval reports.
     Market mode refreshes/reuses shared full-history feature and target stores, then selects the experiment window.
     Input and index identity checks cover configuration, row counts and timestamp bounds,
@@ -1212,6 +1216,98 @@ function gainreport!(prepared::NamedTuple,sources::NamedTuple,best;
     return nothing
 end
 
+"""Trailing per-minute volatility window used by the calibration artifacts."""
+const CALIBRATIONVOLWINDOW = 60
+
+"""Trade-off precisions reported for the confirmation margin."""
+const CALIBRATIONPRECISIONS = (0.5,0.6,0.7,0.8)
+
+"""Return whether the configured target requests calibration artifacts for this stage."""
+function calibrationrequested(prepared::NamedTuple)::Bool
+    prepared.input.rc.stage in ("train","predict","evaluate") || return false
+    trd = prepared.input.targetfactory()
+    return trd isa Targets.Trend07 && trd.calibration
+end
+
+"""
+Write confirmation-margin calibration and recognition-delay artifacts into the model folder
+(docs/ambition.md implementation plan steps 1 and 4). Requires a Trend07 target configuration
+and the persisted eval predictions of this experiment. Writes confirmation-coins.arrow,
+confirmation-precision.arrow, recognition-events.arrow, recognition-coins.arrow,
+recognition-summary.arrow and calibration-report.txt.
+"""
+function calibrationreport!(prepared::NamedTuple)::Nothing
+    input = prepared.input
+    trd = input.targetfactory()
+    @assert trd isa Targets.Trend07 "calibration=true requires a Trend07 target, got=$(typeof(trd))"
+    folder = joinpath(prepared.folder,"balanced")
+    preddf = EnvConfig.readtable("eval-predictions";folderpath=folder,format=:arrow)
+    @assert !isnothing(preddf) "missing eval-predictions.arrow in $folder; run stage=train|predict|evaluate first"
+    groups = Dict(String(first(group[!,:coin]))=>group for group in groupby(preddf,:coin))
+    started = time_ns()
+    total = Targets.BounceStatistics(trd.bandratio;maxwindow=trd.maxwindow,volwindow=CALIBRATIONVOLWINDOW)
+    coinsdf = DataFrame(coin=String[],side=String[],truecount=Int[],falsecount=Int[],
+        timeoutcount=Int[],censoredcount=Int[],skippedcount=Int[])
+    events = Classify.recognitionevents()
+    for (coinix,coin) in enumerate(prepared.stores.coins)
+        progressmessage("calibrating $coin ($coinix/$(length(prepared.stores.coins)))";started)
+        history = loadinputhistory(input,coin)
+        sigma = Features.minutesigma(history.opentime,history.pivot,CALIBRATIONVOLWINDOW)
+        rows = searchsortedfirst(history.opentime,input.startdt):searchsortedlast(history.opentime,input.enddt)
+        if length(rows) < CALIBRATIONVOLWINDOW+2
+            @warn "skipping calibration of coin without rows in the experiment window" coin
+        else
+            part = Targets.BounceStatistics(trd.bandratio;maxwindow=trd.maxwindow,volwindow=CALIBRATIONVOLWINDOW)
+            Targets.addbounces!(part,view(history.opentime,rows),view(history.pivot,rows))
+            counts = Targets.bouncecounts(part)
+            counts[!,:coin] = fill(String(coin),nrow(counts))
+            append!(coinsdf,select(counts,names(coinsdf)))
+            Targets.addstatistics!(total,part)
+        end
+        haskey(groups,coin) && Classify.recognitionevents!(events,coin,groups[coin],
+            history.opentime,history.pivot,sigma,trd.maxwindow)
+    end
+    @assert nrow(coinsdf)>0 "no coin of the experiment has sufficient history for calibration"
+    @assert nrow(events)>0 "no open target onsets found in eval predictions"
+    precision = Targets.precisioncurves(total)
+    summary = Classify.recognitionsummary(events)
+    coincounts = combine(groupby(events,[:coin,:side]),
+        :censoredstart=>(flags->count(!,flags))=>:onsets,
+        :censoredstart=>count=>:censoredstarts,
+        [:censoredstart,:recognized]=>((cs,rec)->count(.!cs .& rec))=>:recognized)
+    EnvConfig.writetable(coinsdf,"confirmation-coins";folderpath=folder,format=:arrow)
+    EnvConfig.writetable(precision,"confirmation-precision";folderpath=folder,format=:arrow)
+    EnvConfig.writetable(events,"recognition-events";folderpath=folder,format=:arrow)
+    EnvConfig.writetable(coincounts,"recognition-coins";folderpath=folder,format=:arrow)
+    EnvConfig.writetable(summary,"recognition-summary";folderpath=folder,format=:arrow)
+    path = joinpath(folder,"calibration-report.txt")
+    open(path,"w") do io
+        println(io,"Confirmation margin and recognition delay (docs/ambition.md implementation plan steps 1 and 4)")
+        println(io,"generated=$(EnvConfig.now()) bandratio=$(trd.bandratio) maxwindow=$(trd.maxwindow) volwindow=$(CALIBRATIONVOLWINDOW)")
+        for kind in ("absolute","normalized")
+            thresholds = [(target,Targets.confirmationthreshold(precision,"both",kind,target))
+                for target in CALIBRATIONPRECISIONS]
+            formatted = [(isnothing(threshold) ? "$target:not reached" : "$target:$(round(threshold;digits=5))")
+                for (target,threshold) in thresholds]
+            println(io,"price-gate $kind $(kind=="absolute" ? "c" : "k") at precision: $(join(formatted," "))")
+        end
+        for row in eachrow(summary)
+            fmt(value) = ismissing(value) ? "n/a" : string(round(value;digits=5))
+            println(io,"recognition side=$(row.side): onsets=$(row.onsets) recognized=$(row.recognized) share=$(round(row.recognizedshare;digits=4)) delay p50/p90=$(fmt(row.delayp50))/$(fmt(row.delayp90)) k p50/p75=$(fmt(row.kp50))/$(fmt(row.kp75))")
+        end
+        if trd.confirmk > 0
+            kp50 = only(filter(row->row.side=="both",summary)).kp50
+            gap = ismissing(kp50) ? missing : round(kp50-trd.confirmk;digits=3)
+            println(io,"confirmation gate: configured confirmk=$(trd.confirmk), measured recognition k p50=$(ismissing(kp50) ? "n/a" : round(kp50;digits=3)), gap=$(ismissing(gap) ? "n/a" : gap)")
+            println(io,"step-4 rule: if gap > 0.5, register one follow-up T-id with confirmk near the measured k p50 (new classifier config and ts entry); at most one feedback iteration per experiment family.")
+        end
+        println(io,"Compare the recognition k quantiles with the price-gate k precision thresholds to seed the confirmation gate.")
+    end
+    progressmessage("calibration artifacts written: $path";started)
+    println(read(path,String))
+    return nothing
+end
+
 """Execute registered pooled training/replay or independent chronological models."""
 function execute!(prepared::NamedTuple;stage::String,epochs::Int,resume::Bool,
         threshold::Union{Nothing,Float64},folds::AbstractVector{Int}=Int[],
@@ -1327,6 +1423,7 @@ function main(args::Vector{String}=ARGS)::Nothing
     trainweights = get(opts,"trainweights","class")
     @assert trainweights in ("class","balanced") "invalid training weights=$trainweights"
     execute!(prepared;stage,epochs,resume=rc.resume,threshold,folds,regimes,trainweights,reinforce=rc.reinforce)
+    calibrationrequested(prepared) && calibrationreport!(prepared)
     progressmessage("run complete: artifacts=$folder")
     return nothing
 end

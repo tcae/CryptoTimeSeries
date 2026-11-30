@@ -21,6 +21,16 @@ using TSM
     @test String(TSM.gettrades_config(df, 1)) == "cfg-1"
     @test String(TSM.gettrades_tsmstate(df, 1)) == "armed"
 
+    @test :triggered in propertynames(df)
+    @test df[!, :triggered] isa CategoricalVector
+    @test eltype(CategoricalArrays.refs(df[!, :triggered])) == UInt8
+    @test String(df[1, :triggered]) == "none"
+    TSM.settrades_triggered!(df, 1, "glr_longopen")
+    @test String(TSM.gettrades_triggered(df, 1)) == "glr_longopen"
+    @test String(TSM.gettradesfield(df, 1, :triggered)) == "glr_longopen"
+    TSM.settradesfield!(df, 1, :triggered, "glr_agedclose")
+    @test String(df[1, :triggered]) == "glr_agedclose"
+
     TSM.settrades_label!(df, 1, longopen)
     @test TSM.gettrades_label(df, 1) == longopen
 end

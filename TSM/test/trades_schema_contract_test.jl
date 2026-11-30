@@ -12,7 +12,7 @@ using Targets, TSM
     tdf = TSM.trades(tsm, "BTC", "USDT")
 
     required = Set([
-        :opentime, :lastopentrade, :pair, :config, :tsmstate, :label, :score,
+        :opentime, :lastopentrade, :pair, :config, :tsmstate, :label, :score, :triggered,
         :lo_limit, :lc_limit, :so_limit, :sc_limit,
         :lo_id, :lo_status, :lol_filled, :lol_pavg, :lo_msg,
         :lc_id, :lc_status, :lcl_filled, :lcl_pavg, :lc_msg,

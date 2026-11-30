@@ -250,6 +250,48 @@ function minutesequences(times::AbstractVector{DateTime})::Vector{UnitRange{Int}
     return ranges
 end
 
+"""
+    rollingsigma(prices, volwindow)
+
+Return the trailing standard deviation of 1-sample relative price changes over `volwindow`
+samples of one contiguous sequence; entries without a full trailing window are NaN.
+`sigma[ix]` covers the returns of samples `ix-volwindow+1 .. ix` and is therefore causal.
+"""
+function rollingsigma(prices::AbstractVector{<:Real}, volwindow::Int)::Vector{Float64}
+    @assert volwindow >= 2 "require volwindow >= 2; volwindow=$volwindow"
+    n = length(prices)
+    sigma = fill(NaN, n)
+    n <= volwindow && return sigma
+    returns = [(prices[ix] - prices[ix-1]) / prices[ix-1] for ix in 2:n]
+    sum1 = cumsum(returns)
+    sum2 = cumsum(abs2.(returns))
+    for ix in (volwindow+1):n
+        # returns[ix-volwindow:ix-1] form the trailing window ending at sample ix
+        hi = ix - 1
+        lo = ix - volwindow
+        s1 = sum1[hi] - (lo > 1 ? sum1[lo-1] : 0.0)
+        s2 = sum2[hi] - (lo > 1 ? sum2[lo-1] : 0.0)
+        variance = max(s2 / volwindow - abs2(s1 / volwindow), 0.0)
+        sigma[ix] = sqrt(variance)
+    end
+    return sigma
+end
+
+"""
+    minutesigma(times, prices, volwindow)
+
+Return `rollingsigma` aligned to minute-stamped `prices`, restarting at missing-minute gaps
+so no trailing window crosses a gap; entries without a full in-sequence window are NaN.
+"""
+function minutesigma(times::AbstractVector{DateTime}, prices::AbstractVector{<:Real}, volwindow::Int)::Vector{Float64}
+    @assert length(times) == length(prices) "times=$(length(times)) and prices=$(length(prices)) must align"
+    sigma = fill(NaN, length(prices))
+    for sequence in minutesequences(times)
+        sigma[sequence] = rollingsigma(view(prices, sequence), volwindow)
+    end
+    return sigma
+end
+
 """Materialize all four columns, resetting anchors and regressions at missing-minute gaps."""
 function _extremes!(fdfno::DataFrame, f6::Features006, feature, odf::AbstractDataFrame)
     fdfnocol(f6, feature) in names(fdfno) && return fdfno

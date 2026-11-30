@@ -2590,6 +2590,7 @@ include("SignalMetrics.jl")
 include("SetsStore.jl")
 include("TrendClassifier001.jl")
 include("ClassifierStore.jl")
+include("recognitiondelay.jl")
 
 """
 idea:

@@ -19,6 +19,7 @@ include("evaltraining_test.jl")
 include("compactbatch_test.jl")
 include("signalmetrics_test.jl")
 include("classifierstore_test.jl")
+include("recognitiondelay_test.jl")
 
 for optional_test in ("lstm_contract_test.jl", "lstm_phase2_training_test.jl")
 	optional_path = joinpath(@__DIR__, optional_test)

@@ -217,6 +217,43 @@ end
 
 abstract type AbstractAlgorithmConfig end
 
+"Trades `triggered` level: no algorithm condition fired on the row."
+const TRIGGER_NONE = "none"
+"Trades `triggered` level: gain-limit reversal long open branch armed an entry limit."
+const TRIGGER_GLR_LONGOPEN = "glr_longopen"
+"Trades `triggered` level: long open signal downgraded to `longhold` by `openthreshold`."
+const TRIGGER_GLR_LONGBELOWTHRESHOLD = "glr_longbelowthreshold"
+"Trades `triggered` level: gain-limit reversal short open branch armed an entry limit."
+const TRIGGER_GLR_SHORTOPEN = "glr_shortopen"
+"Trades `triggered` level: short open signal downgraded to `shorthold` by `openthreshold`."
+const TRIGGER_GLR_SHORTBELOWTHRESHOLD = "glr_shortbelowthreshold"
+"Trades `triggered` level: aged long take-profit limit changed."
+const TRIGGER_GLR_AGEDLONGCLOSE = "glr_agedlongclose"
+"Trades `triggered` level: aged short take-profit limit changed."
+const TRIGGER_GLR_AGEDSHORTCLOSE = "glr_agedshortclose"
+"Trades `triggered` level: long stop-loss limit changed due to the ratchet."
+const TRIGGER_GLR_LONGRATCHET = "glr_longratchet"
+"Trades `triggered` level: short stop-loss limit changed due to the ratchet."
+const TRIGGER_GLR_SHORTRATCHET = "glr_shortratchet"
+"Trades `triggered` level: long take-profit and ratcheted stop-loss limits changed together."
+const TRIGGER_GLR_LONGCLOSERATCHET = "glr_longclose_ratchet"
+"Trades `triggered` level: short take-profit and ratcheted stop-loss limits changed together."
+const TRIGGER_GLR_SHORTCLOSERATCHET = "glr_shortclose_ratchet"
+"Trades `triggered` level: regression gates vetoed a long open signal."
+const TRIGGER_GLRBR_LONGGATEBLOCKED = "glrbr_longgateblocked"
+"Trades `triggered` level: regression gates vetoed a short open signal."
+const TRIGGER_GLRBR_SHORTGATEBLOCKED = "glrbr_shortgateblocked"
+
+"""Record `trigger` as the last fired algorithm condition of Trades row `ix`.
+
+Convention: last write wins. Rows start at `TRIGGER_NONE`; each condition marks itself at
+the point it fires, so the row ends up with the final condition of its evaluation chain.
+Evaluation counts trigger frequencies via `combine(groupby(tradedf, :triggered), nrow)`."""
+@inline function marktrigger!(cols::TSM.TradesColumns, ix::Integer, trigger::String)
+    TSM.setcategorical!(cols.triggered, ix, trigger)
+    return nothing
+end
+
 """
 Configuration specific to the gain-limit reversal algorithms.
 
@@ -778,18 +815,33 @@ derived from the same `refprice`, keeping both legs at a consistent distance fro
 
 A zero `closelimit` requests an immediate maker close and keeps the stop leg in place; the stop
 is only dropped when no position is held on that side. When a position is held, the plain
-`refprice`-relative stop is additionally ratcheted toward `pavg` via `_ratchet_stoploss`."""
+`refprice`-relative stop is additionally ratcheted toward `pavg` via `_ratchet_stoploss`.
+A ratchet-induced stop change records a side-specific trigger; if the take-profit limit
+also changes in this update, a combined trigger is recorded instead."""
 function _setclosebracket!(cfg::GainLimitReversalConfig, cols::TSM.TradesColumns, ix::Integer, label, refprice::Float32, closelimit::Float32)
     if label == longclose
         hasposition = cols.lp_amount[ix] > 0f0
-        stoplimit = hasposition ? _ratchet_stoploss(cfg, cols.low[ix], cols.high[ix], up, cols.lol_pavg[ix], _stopprice(cfg, refprice, up), cols.lcsl_limit[ix]) : 0f0
+        previousclose, previousstop = cols.lc_limit[ix], cols.lcsl_limit[ix]
+        basestop = hasposition ? _stopprice(cfg, refprice, up) : 0f0
+        stoplimit = hasposition ? _ratchet_stoploss(cfg, cols.low[ix], cols.high[ix], up, cols.lol_pavg[ix], basestop, previousstop) : 0f0
         cols.lc_limit[ix] = closelimit
         cols.lcsl_limit[ix] = stoplimit
     else
         hasposition = cols.sp_amount[ix] > 0f0
-        stoplimit = hasposition ? _ratchet_stoploss(cfg, cols.low[ix], cols.high[ix], down, cols.sol_pavg[ix], _stopprice(cfg, refprice, down), cols.scsl_limit[ix]) : 0f0
+        previousclose, previousstop = cols.sc_limit[ix], cols.scsl_limit[ix]
+        basestop = hasposition ? _stopprice(cfg, refprice, down) : 0f0
+        stoplimit = hasposition ? _ratchet_stoploss(cfg, cols.low[ix], cols.high[ix], down, cols.sol_pavg[ix], basestop, previousstop) : 0f0
         cols.sc_limit[ix] = closelimit
         cols.scsl_limit[ix] = stoplimit
+    end
+    if hasposition && !isequal(stoplimit, basestop) && !isequal(stoplimit, previousstop)
+        closechanged = !isequal(closelimit, previousclose)
+        trigger = if label == longclose
+            closechanged ? TRIGGER_GLR_LONGCLOSERATCHET : TRIGGER_GLR_LONGRATCHET
+        else
+            closechanged ? TRIGGER_GLR_SHORTCLOSERATCHET : TRIGGER_GLR_SHORTRATCHET
+        end
+        marktrigger!(cols, ix, trigger)
     end
     return nothing
 end
@@ -830,16 +882,24 @@ and only once aged does `_agedcloselimit` pull it down toward a more reachable r
 
 `applyreduction=false` suppresses the aged reduction: a tick whose incoming label was still
 `longopen`/`shortopen` (score just dipped below threshold) is not an aged position in that
-sense, even if `lastopentrade` happens to be old."""
+sense, even if `lastopentrade` happens to be old.
+
+An aged take-profit limit change marks `TRIGGER_GLR_AGEDLONGCLOSE` or
+`TRIGGER_GLR_AGEDSHORTCLOSE`; a concurrent ratchet replaces it with a combined trigger.
+If both position sides change, the short side is recorded last."""
 function _refresh_close_limits!(cfg::GainLimitReversalConfig, cols::TSM.TradesColumns, ix::Integer; applyreduction::Bool=true)
     aged = applyreduction && (_limitreductionminutes(cfg, cols, ix) > 0)
     closeprice = cols.close[ix]
     if cols.lp_amount[ix] > 0f0
-        lc_new = aged ? _agedcloselimit(cfg, cols, ix, up, cols.lc_limit[ix], cols.lcsl_limit[ix]) : cols.lc_limit[ix]
+        lc_previous = cols.lc_limit[ix]
+        lc_new = aged ? _agedcloselimit(cfg, cols, ix, up, lc_previous, cols.lcsl_limit[ix]) : lc_previous
+        aged && !isequal(lc_new, lc_previous) && marktrigger!(cols, ix, TRIGGER_GLR_AGEDLONGCLOSE)
         _setclosebracket!(cfg, cols, ix, longclose, closeprice, lc_new)
     end
     if cols.sp_amount[ix] > 0f0
-        sc_new = aged ? _agedcloselimit(cfg, cols, ix, down, cols.sc_limit[ix], cols.scsl_limit[ix]) : cols.sc_limit[ix]
+        sc_previous = cols.sc_limit[ix]
+        sc_new = aged ? _agedcloselimit(cfg, cols, ix, down, sc_previous, cols.scsl_limit[ix]) : sc_previous
+        aged && !isequal(sc_new, sc_previous) && marktrigger!(cols, ix, TRIGGER_GLR_AGEDSHORTCLOSE)
         _setclosebracket!(cfg, cols, ix, shortclose, closeprice, sc_new)
     end
     return nothing
@@ -879,6 +939,9 @@ Steps:
 All price updates pass `cfg.minpricedelta`, so a limit is only rewritten when it moves by
 more than that relative distance. Amounts and order status are not touched here; they are
 decided afterwards by `_process_advice_row!` (replay) or by `Trade` (live).
+
+Each decision branch records its condition in the `triggered` Trades column via
+`marktrigger!` (last write wins), enabling trigger frequency counts during evaluation.
 """
 function gain_limit_reversal!(cfg::GainLimitReversalConfig, classifier, cols::TSM.TradesColumns, ix::Integer)
     @assert 1 <= ix <= TSM.tradesrows(cols) "ix=$(ix) out of bounds for trades rows=$(TSM.tradesrows(cols))"
@@ -897,6 +960,7 @@ function gain_limit_reversal!(cfg::GainLimitReversalConfig, classifier, cols::TS
     closeprice = cols.close[ix]
     if (cols.label[ix] in (longopen, longstrongopen))
         if (cols.score[ix] >= cfg.openthreshold)
+            marktrigger!(cols, ix, TRIGGER_GLR_LONGOPEN)
             lo_candidate = closeprice * (1f0 - (cfg.buygain))
             if _should_update_price(cols.lo_limit[ix], lo_candidate, cfg.minpricedelta)
                 cols.lo_limit[ix] = lo_candidate
@@ -910,10 +974,12 @@ function gain_limit_reversal!(cfg::GainLimitReversalConfig, classifier, cols::TS
             _setclosebracket!(cfg, cols, ix, shortclose, closeprice, cols.sp_amount[ix] > 0f0 ? cols.lo_limit[ix] : 0f0)
         else # label below threshold
             cols.label[ix] = longhold
+            marktrigger!(cols, ix, TRIGGER_GLR_LONGBELOWTHRESHOLD)
             _refresh_close_limits!(cfg, cols, ix; applyreduction=false)
         end
     elseif (cols.label[ix] in (shortopen, shortstrongopen))
         if (cols.score[ix] >= cfg.openthreshold)
+            marktrigger!(cols, ix, TRIGGER_GLR_SHORTOPEN)
             so_candidate = closeprice * (1f0 + (cfg.buygain))
             if _should_update_price(cols.so_limit[ix], so_candidate, cfg.minpricedelta)
                 cols.so_limit[ix] = so_candidate
@@ -926,6 +992,7 @@ function gain_limit_reversal!(cfg::GainLimitReversalConfig, classifier, cols::TS
             _setclosebracket!(cfg, cols, ix, longclose, closeprice, cols.lp_amount[ix] > 0f0 ? cols.so_limit[ix] : 0f0)
         else # label below threshold
             cols.label[ix] = shorthold
+            marktrigger!(cols, ix, TRIGGER_GLR_SHORTBELOWTHRESHOLD)
             _refresh_close_limits!(cfg, cols, ix; applyreduction=false)
         end
     else
@@ -1061,17 +1128,26 @@ function _replayregressions(cfg::GainLimitReversalBelowRegressionConfig, classif
         get(aligned, cfg.trendregrwindow, nothing))
 end
 
-"""Apply the same long/short gates in live and replay paths, then manage existing positions."""
+"""Apply the same long/short gates in live and replay paths, then manage existing positions.
+
+A gate veto downgrades the open label to its hold label and marks the corresponding
+`TRIGGER_GLRBR_*GATEBLOCKED` condition in the `triggered` Trades column."""
 function _applyregressiongates!(cfg::GainLimitReversalBelowRegressionConfig, classifier,
         cols::TSM.TradesColumns, ix::Integer, distance, slope)
     if cols.label[ix] in (longopen, longstrongopen)
         distance_triggered = cfg.triggerregrwindow == 0 || (!isnothing(distance) && distance <= -cfg.triggerdist)
         trend_triggered = cfg.trendregrwindow == 0 || (!isnothing(slope) && slope > -cfg.trendgainthreshold)
-        distance_triggered && trend_triggered || (cols.label[ix] = longhold)
+        if !(distance_triggered && trend_triggered)
+            cols.label[ix] = longhold
+            marktrigger!(cols, ix, TRIGGER_GLRBR_LONGGATEBLOCKED)
+        end
     elseif cols.label[ix] in (shortopen, shortstrongopen)
         distance_triggered = cfg.triggerregrwindow == 0 || (!isnothing(distance) && distance >= cfg.triggerdist)
         trend_triggered = cfg.trendregrwindow == 0 || (!isnothing(slope) && slope < cfg.trendgainthreshold)
-        distance_triggered && trend_triggered || (cols.label[ix] = shorthold)
+        if !(distance_triggered && trend_triggered)
+            cols.label[ix] = shorthold
+            marktrigger!(cols, ix, TRIGGER_GLRBR_SHORTGATEBLOCKED)
+        end
     end
     return gain_limit_reversal!(cfg.gainlimit, classifier, cols, ix)
 end

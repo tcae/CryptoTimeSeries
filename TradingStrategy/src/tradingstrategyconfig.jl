@@ -653,10 +653,36 @@ registertarget!("T26", target_T26)
 
 """T28 target preset:
 
-    Targets.Trend07(bandratio=0.01, openwindow=2*60, maxwindow=4*60)
+    Targets.Trend07(bandratio=0.01, openwindow=2*60, maxwindow=4*60, calibration=true)
+
+Calibration requests confirmation-margin and recognition-delay measurement artifacts from
+training pipelines without affecting labels, the target hash or shared stores.
 """
-target_T28() = Targets.Trend07(bandratio=0.01, openwindow=2*60, maxwindow=4*60)
+target_T28() = Targets.Trend07(bandratio=0.01, openwindow=2*60, maxwindow=4*60, calibration=true)
 registertarget!("T28", target_T28)
+
+"""T29 target preset (docs/ambition.md implementation plan step 2):
+
+    Targets.Trend07(bandratio=0.01, openwindow=2*60, maxwindow=4*60, entrydelay=2, roundtripfee=0.0016, calibration=true)
+
+T28 with a fee- and delay-adjusted hit test: the first passage is measured from the entry
+price 2 minutes after the labelled sample (minute loop plus order placement) and must clear
+bandratio + roundtripfee (2x Bybit taker 0.08%). Open labels only survive where the gain is
+achievable under realistic execution.
+"""
+target_T29() = Targets.Trend07(bandratio=0.01, openwindow=2*60, maxwindow=4*60, entrydelay=2, roundtripfee=0.0016, calibration=true)
+registertarget!("T29", target_T29)
+
+"""T30 target preset (docs/ambition.md implementation plan step 3):
+
+    Targets.Trend07(bandratio=0.01, openwindow=2*60, maxwindow=4*60, entrydelay=2, roundtripfee=0.0016, confirmk=2.5, volwindow=60, calibration=true)
+
+T29 plus the volatility-scaled confirmation gate: open labels additionally require a causal
+move off the fixed anchor extreme of at least confirmk*sigma1*sqrt(age). confirmk=2.5 seeds
+the 50-60% price-gate precision range of the 2026-11-30 confirmation calibration.
+"""
+target_T30() = Targets.Trend07(bandratio=0.01, openwindow=2*60, maxwindow=4*60, entrydelay=2, roundtripfee=0.0016, confirmk=2.5, volwindow=60, calibration=true)
+registertarget!("T30", target_T30)
 
 """
 Partitions are used by TrendDetector but RegimeTraining only uses the derived ratio of train:eval:test splits and the gap information.
@@ -777,6 +803,8 @@ const CL_F20_T25_M011_B1 = registerclassifierconfig!(clconfig(trendf6config20, t
 const CL_F21_T26_M008_B1 = registerclassifierconfig!(clconfig(trendf6config21, target_T26, Classify.model008))
 const CL_F21_T26_M011_B1 = registerclassifierconfig!(clconfig(trendf6config21, target_T26, Classify.model011))
 const CL_F22_T28_M011_B1 = registerclassifierconfig!(clconfig(trend6config22, target_T28, Classify.model011))
+const CL_F22_T29_M011_B1 = registerclassifierconfig!(clconfig(trend6config22, target_T29, Classify.model011))
+const CL_F22_T30_M011_B1 = registerclassifierconfig!(clconfig(trend6config22, target_T30, Classify.model011))
 const CL_F22_T09_M011_B1 = registerclassifierconfig!(clconfig(trend6config22, target_T09, Classify.model011))
 
 """Return a trading strategy context using a classifier and a strategy preset or registered factory."""
@@ -849,6 +877,8 @@ const TS_CONFIGS = Dict{String, NamedTuple}(cfg.configname => cfg for cfg in [
     tsentry("071", CL_F22_T28_M011_B1, strategy_S09),  # Trend07 targets using extremes regressions
     tsentry("072", CL_F22_T09_M011_B1, strategy_S09),  # F09 but with normalized gradients and additionalextremes regressions as features
     tsentry("073", CL_F22_T28_M011_B1, strategy_S11),  # == TS071 but S11 strategy with 24h commonwindow
+    tsentry("074", CL_F22_T29_M011_B1, strategy_S11),  # == TS073 but T29: fee- and delay-adjusted Trend07 hit test (ambition step 2)
+    tsentry("075", CL_F22_T30_M011_B1, strategy_S11),  # == TS074 but T30 adds the volatility-scaled confirmation gate (ambition step 3)
 
     tsentry("101", CL_F09_T16_M002_B1, strategy_S03),
     tsentry("102", CL_F09_T16_M002_B1, strategy_S07),

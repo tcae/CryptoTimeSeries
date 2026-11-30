@@ -22,6 +22,16 @@ struct UndeclaredHorizonTarget <: Targets.AbstractTargets end
     @test TradingStrategy.regimepurge(TradingStrategy.targetconfig("T28")) == 240
     @test isnothing(TradingStrategy.checktargetpartition(TradingStrategy.targetconfig("T28"),480))
     @test_throws AssertionError TradingStrategy.checktargetpartition(TradingStrategy.targetconfig("T28"),239)
+    stepup = TradingStrategy.targetconfig("T29")
+    @test stepup isa Targets.Trend07
+    @test (stepup.entrydelay,stepup.roundtripfee,stepup.confirmk) == (2,0.0016,0.0)
+    gatedtarget = TradingStrategy.targetconfig("T30")
+    @test (gatedtarget.entrydelay,gatedtarget.roundtripfee,gatedtarget.confirmk,gatedtarget.volwindow) == (2,0.0016,2.5,60)
+    @test gatedtarget.calibration
+    @test TradingStrategy.regimepurge(gatedtarget) == 240
+    @test allunique([TradingStrategy.targetshash(id) for id in ("T28","T29","T30")])
+    @test TradingStrategy.tsconfig("074").classifier == "F22-T29-P02-M011-B1"
+    @test TradingStrategy.tsconfig("075").classifier == "F22-T30-P02-M011-B1"
     @test TradingStrategy.tsconfig("071").classifier == "F22-T28-P02-M011-B1"
     @test TradingStrategy.tsconfig("071").strategy == "S09"
     @test TradingStrategy.classifierconfig("F22-T28-P02-M011-B1").model == "M011"

@@ -1,6 +1,6 @@
 name = "Targets"
 uuid = "08eb77dc-7627-4dc2-8b9a-0a9a8d02f815"
-version = "0.10.0"
+version = "0.11.0"
 authors = ["tcae <tcae@posteo.nl>"]
 
 [deps]

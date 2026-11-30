@@ -145,7 +145,7 @@ end
 "Canonical Trades v1 display column order for the details table: front context/balance columns, then lane groups (lo, lc, so, sc, with lc/sc's stop-loss leg appended), then config/tsmstate."
 const TRADES_V1_COLUMNS = let
     cols = String["opentime", "pair", "close", "high", "low", "label", "score", "lastopentrade",
-        "lp_amount", "sp_amount", "equity", "freequote", "freemargin", "set", "rangeid"]
+        "lp_amount", "sp_amount", "equity", "freequote", "freemargin", "triggered", "set", "rangeid"]
     for lane in ("lo", "lc", "so", "sc")
         append!(cols, ["$(lane)l_pavg", "$(lane)l_filled", "$(lane)l_status", "$(lane)l_id", "$(lane)l_msg",
             "$(lane)_limit", "$(lane)_amount", "$(lane)_status", "$(lane)_id", "$(lane)_msg"])

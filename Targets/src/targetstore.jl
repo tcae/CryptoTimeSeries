@@ -11,8 +11,18 @@ configdescription(trd::AbstractTargets)::String = error("configdescription not i
 configdescription(trd::Trend04)::String = "Trend04(minwindow=$(trd.minwindow),maxwindow=$(trd.maxwindow),holdanchormode=$(trd.holdanchormode),holdbehaviormode=$(trd.holdbehaviormode),longopen=$(trd.thres.longopen),longhold=$(trd.thres.longhold),shorthold=$(trd.thres.shorthold),shortopen=$(trd.thres.shortopen))"
 configdescription(trd::TrendRegression)::String = "TrendRegression(window=$(trd.window),longthreshold=$(trd.longthreshold),shortthreshold=$(trd.shortthreshold))"
 configdescription(trd::Trend05)::String = "Trend05(leadregr=$(trd.leadregr),supportregr=$(trd.supportregr),trendregr=$(trd.trendregr),triggerdist=$(trd.triggerdist),targetgain=$(trd.targetgain),targetminutes=$(trd.targetminutes),distance=(pivot-regry)/pivot)"
-"""Identify bounded first-passage semantics independently of the OHLCV base."""
-configdescription(trd::Trend07)::String = "Trend07(bandratio=$(repr(trd.bandratio)),openwindow=$(trd.openwindow),maxwindow=$(trd.maxwindow),windows=elapsed-inclusive,anchor=inclusive-invalidation,recent=rolling-5-full,priority=open-then-first-hit,extremes=preserve-established-opposite,split-minute-gaps)"
+"""
+Identify bounded first-passage semantics independently of the OHLCV base.
+Parameters at semantically neutral defaults (entrydelay=0, roundtripfee=0, confirmk=0)
+are omitted so unchanged label semantics keep unchanged identities.
+"""
+function configdescription(trd::Trend07)::String
+    description = "Trend07(bandratio=$(repr(trd.bandratio)),openwindow=$(trd.openwindow),maxwindow=$(trd.maxwindow)"
+    trd.entrydelay != 0 && (description *= ",entrydelay=$(trd.entrydelay)")
+    trd.roundtripfee != 0 && (description *= ",roundtripfee=$(repr(trd.roundtripfee)),clearance=band-plus-fee-from-entry")
+    trd.confirmk != 0 && (description *= ",confirmk=$(repr(trd.confirmk)),volwindow=$(trd.volwindow),confirm=open-move-ge-k-sigma-sqrt-age")
+    return description * ",windows=elapsed-inclusive,anchor=inclusive-invalidation,recent=rolling-5-full,priority=open-then-first-hit,extremes=preserve-established-opposite,split-minute-gaps)"
+end
 
 """Return Trend07's maximum future dependency in elapsed minutes."""
 lookaheadminutes(trd::Trend07)::Int = trd.maxwindow
@@ -131,13 +141,17 @@ function _extendedtargetcodes(trd::Trend05, ohlcv::Ohlcv.OhlcvData, storedcodes:
     return vcat(Int8[code for code in view(storedcodes, firstindex(storedcodes):lastcomplete)], tail)
 end
 
-"""Recalculate unresolved Trend07 labels with exactly the bounded backward context."""
+"""
+Recalculate unresolved Trend07 labels with exactly the bounded backward context.
+The confirmation gate additionally needs `volwindow` returns before the oldest possible anchor.
+"""
 function _extendedtargetcodes(trd::Trend07, ohlcv::Ohlcv.OhlcvData,
         storedcodes::AbstractVector{<:Integer})::Vector{Int8}
     lastcomplete = findlast(!=(tradelabelcode(ignore)),storedcodes)
     isnothing(lastcomplete) && return _targetcodes(trd,ohlcv)
     firstrecalculate = lastcomplete+1
-    anchor = max(1,firstrecalculate-max(trd.maxwindow-1,4))
+    context = trd.maxwindow-1 + (trd.confirmk > 0 ? trd.volwindow : 0)
+    anchor = max(1,firstrecalculate-max(context,4))
     tail = _targetcodes(trd,Ohlcv.ohlcvview(ohlcv,anchor:nrow(Ohlcv.dataframe(ohlcv))))
     return vcat(Int8[code for code in view(storedcodes,1:lastcomplete)],
         tail[(firstrecalculate-anchor+1):end])

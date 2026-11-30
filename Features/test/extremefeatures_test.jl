@@ -11,6 +11,30 @@ using Features, EnvConfig, Ohlcv, TestOhlcv
     end
 end
 
+@testset "rolling and minute sigma" begin
+    prices = [100.0, 101.0, 99.0, 100.5, 102.0, 101.0]
+    returns = [(prices[ix] - prices[ix-1]) / prices[ix-1] for ix in 2:length(prices)]
+    volwindow = 3
+    sigma = Features.rollingsigma(prices, volwindow)
+    @test length(sigma) == length(prices)
+    @test all(isnan, sigma[1:volwindow])
+    for ix in (volwindow+1):length(prices)
+        expected = Statistics.std(returns[(ix-volwindow):(ix-1)]; corrected=false)
+        @test isapprox(sigma[ix], expected; rtol=1e-9)
+    end
+    @test all(isnan, Features.rollingsigma(prices[1:volwindow], volwindow))
+    @test Features.rollingsigma(fill(100.0, 6), 3)[4:6] == zeros(3)
+    @test_throws AssertionError Features.rollingsigma(prices, 1)
+
+    time = DateTime(2025)
+    times = vcat(time .+ Minute.(0:2), time .+ Minute.(10:15))
+    gapped = vcat(prices[1:3], prices)
+    minute = Features.minutesigma(times, gapped, volwindow)
+    @test all(isnan, minute[1:3])  # first sequence not longer than the window
+    @test isequal(minute[4:9], Features.rollingsigma(prices, volwindow))
+    @test_throws AssertionError Features.minutesigma(times, prices, volwindow)
+end
+
 """Independent centered least-squares reference on the represented input prices."""
 function centeredreference(prices::AbstractVector)
     count = length(prices)

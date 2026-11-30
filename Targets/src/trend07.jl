@@ -1,30 +1,54 @@
 """
-    Trend07(; bandratio::Real=0.01, openwindow::Int=120, maxwindow::Int=240, f6=nothing)
+    Trend07(; bandratio::Real=0.01, openwindow::Int=120, maxwindow::Int=240,
+            entrydelay::Int=0, roundtripfee::Real=0.0, confirmk::Real=0.0, volwindow::Int=60,
+            f6=nothing, calibration::Bool=false)
 
 Bounded first-passage targets gated by causal minimum/maximum relative slopes.
-Future pivot return must reach +/-bandratio within maxwindow elapsed minutes,
+The future pivot return measured from the entry price `entrydelay` minutes after the
+current sample must reach +/-(bandratio+roundtripfee) within maxwindow elapsed minutes,
 without first touching or crossing the current sample's fixed opposite anchor.
-Opens additionally require a hit within openwindow minutes and the matching sign
-of the existing five-sample rolling regression. Opens take priority over holds;
-otherwise the first valid directional hit wins. Confirmation is not required.
-Matching Features006 extremes are required; they are never modified. Minute gaps
-split sequences. Incomplete trailing decisions remain nonfinal in reusable stores.
+Opens additionally require a hit within openwindow minutes, the matching sign of the
+existing five-sample rolling regression and, with `confirmk > 0`, a confirmed causal move
+off the fixed anchor of at least `confirmk*sigma1*sqrt(age)` where `sigma1` is the
+trailing `volwindow` per-minute return volatility at the anchor and `age` the anchor age
+(docs/ambition.md implementation plan steps 2 and 3). Opens take priority over holds;
+otherwise the first valid directional hit wins. Matching Features006 extremes are
+required; they are never modified. Minute gaps split sequences. Incomplete trailing
+decisions remain nonfinal in reusable stores.
+
+`entrydelay=0`, `roundtripfee=0` and `confirmk=0` reproduce the original semantics
+exactly and are omitted from `configdescription`/`describe` so unchanged label semantics
+keep unchanged identities. `calibration=true` requests confirmation-margin and
+recognition-delay measurement artifacts from training pipelines (see `BounceStatistics`);
+it never affects labels or identities either.
 """
 mutable struct Trend07 <: AbstractTargets
     bandratio::Real
     openwindow::Int
     maxwindow::Int
+    entrydelay::Int
+    roundtripfee::Real
+    confirmk::Real
+    volwindow::Int
+    calibration::Bool
     ohlcv::Union{Ohlcv.OhlcvData,Nothing}
     f6::Union{Features.Features006,Nothing}
     df::Union{DataFrame,Nothing}
     lastfinalix::Int
 
     function Trend07(; bandratio::Real=0.01, openwindow::Int=120,
-            maxwindow::Int=240, f6::Union{Features.Features006,Nothing}=nothing)
+            maxwindow::Int=240, entrydelay::Int=0, roundtripfee::Real=0.0,
+            confirmk::Real=0.0, volwindow::Int=60,
+            f6::Union{Features.Features006,Nothing}=nothing, calibration::Bool=false)
         @assert isfinite(bandratio) && 0 < bandratio < 1 "require 0 < bandratio < 1; bandratio=$bandratio"
         @assert 2 <= openwindow <= maxwindow <= 14400 "require 2 <= openwindow <= maxwindow <= 14400; openwindow=$openwindow, maxwindow=$maxwindow"
+        @assert 0 <= entrydelay < openwindow "require 0 <= entrydelay < openwindow=$openwindow; entrydelay=$entrydelay"
+        @assert isfinite(roundtripfee) && 0 <= roundtripfee && bandratio+roundtripfee < 1 "require 0 <= roundtripfee and bandratio+roundtripfee < 1; roundtripfee=$roundtripfee, bandratio=$bandratio"
+        @assert isfinite(confirmk) && confirmk >= 0 "require finite confirmk >= 0; confirmk=$confirmk"
+        @assert 2 <= volwindow <= 14400 "require 2 <= volwindow <= 14400; volwindow=$volwindow"
         isnothing(f6) || _extremerequiredfeatures(bandratio,maxwindow,f6)
-        return new(bandratio,openwindow,maxwindow,nothing,f6,nothing,0)
+        return new(bandratio,openwindow,maxwindow,entrydelay,roundtripfee,confirmk,volwindow,
+            calibration,nothing,f6,nothing,0)
     end
 end
 
@@ -89,21 +113,34 @@ function _trend07_anchor(ix::Int, age::Real)::Int
     return anchor
 end
 
-"""Return the first valid gain hit, or zero when the fixed anchor is touched first."""
-function _trend07_hit(tree::Features.ExtremeSummaryTree, ix::Int, lastix::Int,
-        anchorprice::Real, bandratio::Real, direction::Int)::Int
-    threshold = tree.pivot[ix]*(1+direction*bandratio)
-    hit = _trend07_firstcrossing(tree,ix+1,lastix,threshold,direction == 1)
+"""Return the first valid clearance hit from the delayed entry, or zero when the fixed anchor is touched first or no entry sample exists."""
+function _trend07_hit(tree::Features.ExtremeSummaryTree, ix::Int, entryix::Int, lastix::Int,
+        anchorprice::Real, clearance::Real, direction::Int)::Int
+    entryix > length(tree.pivot) && return 0
+    threshold = tree.pivot[entryix]*(1+direction*clearance)
+    hit = _trend07_firstcrossing(tree,entryix+1,lastix,threshold,direction == 1)
     hit == 0 && return 0
     invalid = _trend07_firstcrossing(tree,ix+1,hit,anchorprice,direction == -1)
     return invalid == 0 ? hit : 0
 end
 
-"""Choose opens before holds, then the earliest valid directional threshold hit."""
+"""Return whether the causal move off the fixed anchor clears `confirmk*sigma1*sqrt(age)`; `confirmk=0` disables the gate."""
+function _trend07_confirmed(trd, pivot::AbstractVector, sigma::Vector{Float64},
+        ix::Int, anchorix::Int, direction::Int)::Bool
+    trd.confirmk == 0 && return true
+    age = ix - anchorix
+    age > 0 || return false
+    sig = sigma[anchorix]
+    (isfinite(sig) && (sig > 0.0)) || return false
+    move = direction*(pivot[ix]-pivot[anchorix])/pivot[anchorix]
+    return move >= trd.confirmk*sig*sqrt(age)
+end
+
+"""Choose opens before holds, then the earliest valid directional threshold hit; opens additionally require confirmation."""
 function _trend07_label(longhit::Int, shorthit::Int, opendeadline::Int,
-        recentgrad::Real)::Tuple{TradeLabel,Int}
-    longopens = longhit != 0 && longhit <= opendeadline && recentgrad > 0
-    shortopens = shorthit != 0 && shorthit <= opendeadline && recentgrad < 0
+        recentgrad::Real, longconfirmed::Bool, shortconfirmed::Bool)::Tuple{TradeLabel,Int}
+    longopens = longhit != 0 && longhit <= opendeadline && recentgrad > 0 && longconfirmed
+    shortopens = shorthit != 0 && shorthit <= opendeadline && recentgrad < 0 && shortconfirmed
     longopens && return (longopen,longhit)
     shortopens && return (shortopen,shorthit)
     if longhit != 0 && (shorthit == 0 || longhit < shorthit)
@@ -119,6 +156,8 @@ function _trend07_sequence!(trd::Trend07, pivot::AbstractVector,
         minslopes::AbstractVector, minages::AbstractVector,
         maxslopes::AbstractVector, maxages::AbstractVector, offset::Int)
     _, recentgrads = Features.rollingregression(pivot,5)
+    sigma = trd.confirmk > 0 ? Features.rollingsigma(pivot,trd.volwindow) : Float64[]
+    clearance = trd.bandratio + trd.roundtripfee
     for chunkfirst in 1:trd.maxwindow:length(pivot)
         chunklast = min(length(pivot),chunkfirst+trd.maxwindow-1)
         tree = Features.ExtremeSummaryTree(view(pivot,
@@ -128,15 +167,20 @@ function _trend07_sequence!(trd::Trend07, pivot::AbstractVector,
             deadline = min(length(tree.pivot),localix+trd.maxwindow)
             minimumix = _trend07_anchor(ix,minages[ix])
             maximumix = _trend07_anchor(ix,maxages[ix])
-            longhit = minslopes[ix] > 0 ? _trend07_hit(tree,localix,deadline,
-                pivot[minimumix],trd.bandratio,1) : 0
-            shorthit = maxslopes[ix] < 0 ? _trend07_hit(tree,localix,deadline,
-                pivot[maximumix],trd.bandratio,-1) : 0
+            entryix = localix + trd.entrydelay
+            longhit = minslopes[ix] > 0 ? _trend07_hit(tree,localix,entryix,deadline,
+                pivot[minimumix],clearance,1) : 0
+            shorthit = maxslopes[ix] < 0 ? _trend07_hit(tree,localix,entryix,deadline,
+                pivot[maximumix],clearance,-1) : 0
             recentgrad = ix >= 5 ? recentgrads[ix] : zero(recentgrads[ix])
-            label, hit = _trend07_label(longhit,shorthit,localix+trd.openwindow,recentgrad)
+            longconfirmed = _trend07_confirmed(trd,pivot,sigma,ix,minimumix,1)
+            shortconfirmed = _trend07_confirmed(trd,pivot,sigma,ix,maximumix,-1)
+            label, hit = _trend07_label(longhit,shorthit,localix+trd.openwindow,recentgrad,
+                longconfirmed,shortconfirmed)
             trd.df[offset+ix,:label] = label
             if hit != 0
-                trd.df[offset+ix,:relgain] = (tree.pivot[hit]-pivot[ix])/pivot[ix]
+                entry = tree.pivot[entryix]
+                trd.df[offset+ix,:relgain] = (tree.pivot[hit]-entry)/entry
             end
         end
     end
@@ -148,6 +192,10 @@ function supplement!(trd::Trend07)
     @assert !isnothing(trd.ohlcv) && !isnothing(trd.f6) "Trend07 requires based features; base=$(trd.ohlcv), f6=$(trd.f6)"
     @assert isfinite(trd.bandratio) && 0 < trd.bandratio < 1 "invalid bandratio=$(trd.bandratio)"
     @assert 2 <= trd.openwindow <= trd.maxwindow <= 14400 "invalid windows: openwindow=$(trd.openwindow), maxwindow=$(trd.maxwindow)"
+    @assert 0 <= trd.entrydelay < trd.openwindow "invalid entrydelay=$(trd.entrydelay); openwindow=$(trd.openwindow)"
+    @assert isfinite(trd.roundtripfee) && 0 <= trd.roundtripfee && trd.bandratio+trd.roundtripfee < 1 "invalid roundtripfee=$(trd.roundtripfee); bandratio=$(trd.bandratio)"
+    @assert isfinite(trd.confirmk) && trd.confirmk >= 0 "invalid confirmk=$(trd.confirmk)"
+    @assert 2 <= trd.volwindow <= 14400 "invalid volwindow=$(trd.volwindow)"
     @assert Features.issupplementedcurrent(trd.f6) "Trend07 requires current features; base=$(trd.ohlcv.base)"
     odf = Ohlcv.dataframe(trd.ohlcv)
     fdfno = trd.f6.fdfno
@@ -169,8 +217,16 @@ end
 """Return Trend07's five supported labels."""
 uniquelabels(::Trend07) = [longopen,longhold,shortopen,shorthold,allclose]
 
-"""Describe Trend07's base and bounded target parameters."""
+"""
+Describe Trend07's base and bounded target parameters.
+Parameters at semantically neutral defaults are omitted so unchanged label semantics
+keep unchanged descriptions.
+"""
 function describe(trd::Trend07)
     base = isnothing(trd.ohlcv) ? "Base?" : trd.ohlcv.base
-    return "Trend07_$(base)_bandratio=$(repr(trd.bandratio))_openwindow=$(trd.openwindow)_maxwindow=$(trd.maxwindow)"
+    description = "Trend07_$(base)_bandratio=$(repr(trd.bandratio))_openwindow=$(trd.openwindow)_maxwindow=$(trd.maxwindow)"
+    trd.entrydelay != 0 && (description *= "_entrydelay=$(trd.entrydelay)")
+    trd.roundtripfee != 0 && (description *= "_roundtripfee=$(repr(trd.roundtripfee))")
+    trd.confirmk != 0 && (description *= "_confirmk=$(repr(trd.confirmk))_volwindow=$(trd.volwindow)")
+    return description
 end

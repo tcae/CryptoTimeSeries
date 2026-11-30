@@ -13,7 +13,7 @@ using Dates, Ohlcv, TestOhlcv, Xch
     @test Set(keys(TradingStrategy.STRATEGY_CONFIGS)) == Set("S" * lpad(string(id), 2, '0') for id in 1:11)
     @test all(id -> TradingStrategy.strategytemplate(id) isa TradingStrategy.StrategyConfig,
         keys(TradingStrategy.STRATEGY_CONFIGS))
-    @test length(TradingStrategy.CLASSIFIER_CONFIGS) == 51
+    @test length(TradingStrategy.CLASSIFIER_CONFIGS) == 53
     @test TradingStrategy.strategyid(TradingStrategy.StrategyPreset{:S11}()) == "S11"
     @test TradingStrategy.strategytemplate("S11").algorithmconfig.triggerregrwindow == 24*60
     @test_throws AssertionError TradingStrategy.registerstrategy!(
